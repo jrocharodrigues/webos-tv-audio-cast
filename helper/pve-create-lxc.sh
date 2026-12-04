@@ -4,7 +4,7 @@
 set -e
 
 CTID=8100                      # pick an unused CTID
-NAME=tv-cast
+NAME=webos-tv-cast
 STORAGE=local-lvm              # <-- EDIT if you use another storage
 TEMPLATE=debian-12-standard_12.7-1_amd64.tar.zst   # <-- EDIT to match `pveam available` if needed
 

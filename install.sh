@@ -159,7 +159,7 @@ NET="name=eth0,bridge=$BRIDGE,ip=dhcp"
 NS=$(grep -m1 '^nameserver' /etc/resolv.conf 2>/dev/null | awk '{print $2}')
 msg "Creating CT $CTID..."
 pct create "$CTID" "local:vztmpl/$TEMPLATE" \
-  --hostname tv-cast \
+  --hostname webos-tv-cast \
   --memory "$MEMORY" --cores "$CORES" --swap 512 \
   --rootfs "$STORAGE":4 \
   --net0 "$NET" \
