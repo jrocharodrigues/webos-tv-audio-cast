@@ -11,12 +11,18 @@
 
 HELPER_IP="192.168.1.50"        # <-- EDIT: this LXC's LAN IP (Chromecast fetches the stream from here)
 DEVICE="Chromecast Audio"       # <-- EDIT: as shown by `go-chromecast ls`
+CAST_ADDR="${CAST_ADDR:-}"      # <-- optional: pin the device by IP to skip mDNS discovery
+                                #     (use when the container can't see cast mDNS)
 STREAM_URL="http://${HELPER_IP}:8080/tv.m3u8"
 TV_HOST=""                      # <-- optional: TV IP for tv-mute (ssh root@$TV_HOST must work keyless)
 
 GCBIN="$(command -v go-chromecast 2>/dev/null || true)"
 [ -n "$GCBIN" ] || GCBIN=/usr/local/bin/go-chromecast
-gc() { "$GCBIN" -n "$DEVICE" "$@"; }   # function: device names with spaces stay intact
+if [ -n "$CAST_ADDR" ]; then
+  gc() { "$GCBIN" -a "$CAST_ADDR" -p 8009 "$@"; }   # by IP: no mDNS needed
+else
+  gc() { "$GCBIN" -n "$DEVICE" "$@"; }              # by name: mDNS discovery
+fi
 
 case "$1" in
   start)
