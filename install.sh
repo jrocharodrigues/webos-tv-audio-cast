@@ -13,7 +13,7 @@
 
 set -eE -o pipefail
 
-CTID="${CTID:-8100}"
+CTID="${CTID:-}"
 STORAGE="${STORAGE:-local-lvm}"
 TEMPLATE="${TEMPLATE:-}"
 BRIDGE="${BRIDGE:-vmbr0}"
@@ -43,6 +43,16 @@ BANNER
 
 [ "$(id -u)" -eq 0 ] || fail "run as root"
 command -v pct >/dev/null 2>&1 || fail "pct not found — run this on a Proxmox host"
+
+# --- Auto-pick the next free CTID when not pinned ---------------------------------
+if [ -z "$CTID" ]; then
+  for id in $(seq 8100 8300); do
+    if [ ! -f "/etc/pve/lxc/$id.conf" ]; then CTID=$id; break; fi
+  done
+  [ -n "$CTID" ] || fail "no free CTID in 8100-8300 — set CTID="
+  msg "Auto-picked free CTID: $CTID"
+fi
+
 [ -f "/etc/pve/lxc/$CTID.conf" ] && fail "CT $CTID already exists — remove it or set CTID="
 
 if [ -n "$STATIC_IP" ] && [ -z "$GATEWAY" ]; then

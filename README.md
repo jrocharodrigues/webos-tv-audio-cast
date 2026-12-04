@@ -65,7 +65,7 @@ Settings via environment variables (all optional):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CTID` | `8100` | Container ID |
+| `CTID` | *(auto)* | Container ID — auto-picks the next free one from 8100 up; set it to pin a specific ID |
 | `STORAGE` | `local-lvm` | Proxmox storage for the CT disk |
 | `BRIDGE` | `vmbr0` | Network bridge |
 | `STATIC_IP` | *(dhcp)* | Static IP/CIDR for the LXC — **recommended** (`192.168.1.50/24`) |
