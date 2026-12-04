@@ -18,7 +18,9 @@ Commands:
   tv-send status           JSON: state/title/volume/muted/now
 """
 import json
+import os
 import sys
+import time
 
 import pychromecast
 
@@ -39,25 +41,62 @@ def now_title():
     except Exception:
         return "TV Audio"
 
-def get_cast(cfg):
-    host = cfg.get("host")
-    if host:
-        return pychromecast.Chromecast(host)
-    device = cfg.get("device")
-    if not device:
-        raise SystemExit("no device/host configured in %s" % CFG)
+HOST_CACHE = "/srv/tv-cast/cast-host.cache"
+CACHE_TTL = 900  # 15 min — refresh on every "start"
+
+def discover_by_name(device, timeout=10):
+    """Return (cast, ip) for a friendly name via mDNS, or (None, None)."""
     try:
-        casts, browser = pychromecast.get_chromecasts(timeout=10)
+        casts, browser = pychromecast.get_chromecasts(timeout=timeout)
     except Exception:
-        casts, browser = [], None
+        return None, None
     if browser is not None:
         for info in browser.devices.values():
             if getattr(info, "friendly_name", None) == device:
-                return pychromecast.Chromecast(info.host)
+                return pychromecast.Chromecast(info.host), info.host
     for cast in casts:
         if cast.name == device:
-            return cast
-    raise SystemExit("device %r not found (mDNS blocked in this container? set \"host\" in %s)" % (device, CFG))
+            return cast, cast.host
+    return None, None
+
+def cached_host():
+    try:
+        with open(HOST_CACHE) as f:
+            ip = f.read().strip()
+        if ip and time.time() - os.path.getmtime(HOST_CACHE) < CACHE_TTL:
+            return ip
+    except Exception:
+        pass
+    return None
+
+def save_host(ip):
+    if not ip:
+        return
+    try:
+        with open(HOST_CACHE + ".tmp", "w") as f:
+            f.write(ip)
+        os.replace(HOST_CACHE + ".tmp", HOST_CACHE)
+    except Exception:
+        pass
+
+def get_cast(cfg, refresh=False):
+    device = cfg.get("device")
+    # 1. fresh cache (fast path for volume/mute/status)
+    if not refresh:
+        ip = cached_host()
+        if ip:
+            return pychromecast.Chromecast(ip), True
+    # 2. mDNS discovery by friendly name
+    if device:
+        cast, ip = discover_by_name(device)
+        if cast is not None:
+            save_host(ip)
+            return cast, True
+    # 3. pinned host / stale cache as resilience fallback
+    host = cfg.get("host") or cached_host()
+    if host:
+        return pychromecast.Chromecast(host), True
+    raise SystemExit("device %r not found via mDNS (and no host configured in %s)" % (device, CFG))
 
 def main():
     if len(sys.argv) < 2:
@@ -65,7 +104,7 @@ def main():
         return 1
     cmd = sys.argv[1]
     cfg = load_cfg()
-    cast = get_cast(cfg)
+    cast, _ok = get_cast(cfg, refresh=(cmd == "start"))
     cast.wait(timeout=10)
     mc = cast.media_controller
 
