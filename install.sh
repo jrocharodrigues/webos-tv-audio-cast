@@ -45,11 +45,18 @@ BANNER
 command -v pct >/dev/null 2>&1 || fail "pct not found — run this on a Proxmox host"
 
 # --- Auto-pick the next free CTID when not pinned ---------------------------------
+# Same mechanism as the community-scripts: ask the cluster via pvesh.
 if [ -z "$CTID" ]; then
-  HIGH=$(ls /etc/pve/lxc/*.conf 2>/dev/null | sed -n 's|.*/\([0-9][0-9]*\)\.conf|\1|p' | sort -n | tail -1)
-  CTID=$(( ${HIGH:-99} + 1 ))
-  while [ -f "/etc/pve/lxc/$CTID.conf" ]; do CTID=$((CTID + 1)); done
-  msg "Auto-picked free CTID: $CTID (after your highest, $HIGH)"
+  NEXTID=$(pvesh get /cluster/nextid 2>/dev/null | tr -dc '0-9')
+  if [ -n "$NEXTID" ]; then
+    CTID=$NEXTID
+  else
+    # fallback if pvesh is unavailable: highest existing CTID + 1
+    HIGH=$(ls /etc/pve/lxc/*.conf 2>/dev/null | sed -n 's|.*/\([0-9][0-9]*\)\.conf|\1|p' | sort -n | tail -1)
+    CTID=$(( ${HIGH:-99} + 1 ))
+    while [ -f "/etc/pve/lxc/$CTID.conf" ]; do CTID=$((CTID + 1)); done
+  fi
+  msg "Auto-picked free CTID: $CTID"
 fi
 
 [ -f "/etc/pve/lxc/$CTID.conf" ] && fail "CT $CTID already exists — remove it or set CTID="
