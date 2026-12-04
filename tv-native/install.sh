@@ -10,12 +10,12 @@ DEVICE="${2:-Boom Box}"
 TVNAME="${3:-OLED42C34LA}"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 
-[ -f "$ROOT/go-chromecast-arm" ] || {
-  echo "missing ./go-chromecast-arm — build it on the Proxmox host first:"
-  echo "  ssh root@<proxmox> 'apt-get install -y -qq golang && cd /tmp && rm -rf gc && git clone -q --depth 1 --branch v0.3.4 https://github.com/vishen/go-chromecast gc && cd gc && GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -o go-chromecast-arm .'"
-  echo "  scp root@<proxmox>:/tmp/gc/go-chromecast-arm $ROOT/"
-  exit 1
-}
+if [ ! -f "$ROOT/go-chromecast-arm" ]; then
+  echo "downloading go-chromecast-arm (release asset)..."
+  curl -fsSL -o "$ROOT/go-chromecast-arm" \
+    "https://github.com/jrocharodrigues/webos-tv-audio-cast/releases/download/tv-native-v0.3.4/go-chromecast-arm"
+  chmod +x "$ROOT/go-chromecast-arm"
+fi
 
 ssh "root@$TV" "mkdir -p /home/root/tv-cast/bin"
 scp "$ROOT/tv-native.py" "root@$TV:/home/root/tv-cast/tv-native.py"
