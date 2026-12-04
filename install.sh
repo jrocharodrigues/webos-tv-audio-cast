@@ -15,6 +15,9 @@
 #   STATIC_IP=192.168.1.50/24 static IP/CIDR (default: DHCP)
 #   GATEWAY=192.168.1.1       required when STATIC_IP is set
 #   CAST_DEVICE="Boom Box"    Chromecast name (default: "Chromecast Audio")
+#   CAST_ADDR=192.168.1.134   fallback IP when mDNS discovery can't see it
+#   CAST_MODE=mp3|hls         audio-only vs video Cast device (default: mp3)
+#   TV_NAME="OLED42C34LA"     metadata shown on the device (default: "LG TV")
 #   MEMORY=1024 CORES=2       container resources (defaults: 512 MB / 1 core)
 
 set -eE -o pipefail
@@ -28,6 +31,9 @@ CORES="${CORES:-1}"
 STATIC_IP="${STATIC_IP:-}"
 GATEWAY="${GATEWAY:-}"
 CAST_DEVICE="${CAST_DEVICE:-Chromecast Audio}"
+CAST_ADDR="${CAST_ADDR:-}"
+CAST_MODE="${CAST_MODE:-mp3}"
+TV_NAME="${TV_NAME:-LG TV}"
 RAW="https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main"
 
 RD=$(printf '\033[01;31m'); GN=$(printf '\033[1;32m'); YW=$(printf '\033[1;33m'); CL=$(printf '\033[0m')
@@ -101,6 +107,8 @@ echo "  Bridge      = $BRIDGE"
 echo "  Memory/Core = ${MEMORY}MB / $CORES"
 echo "  Network     = ${STATIC_IP:-dhcp}"
 echo "  Cast device = $CAST_DEVICE"
+echo "  Cast mode   = $CAST_MODE"
+echo "  TV name     = $TV_NAME"
 echo
 
 # --- Create + start the container -----------------------------------------------
@@ -138,7 +146,7 @@ msg "Helper IP: $HELPER_IP"
 msg "Installing ffmpeg/nginx/go-chromecast + services inside the CT..."
 curl -fsSL "$RAW/helper/setup-helper.sh" -o /tmp/tv-cast-setup-helper.sh
 pct push "$CTID" /tmp/tv-cast-setup-helper.sh /root/setup-helper.sh
-pct exec "$CTID" -- env HELPER_IP="$HELPER_IP" CAST_DEVICE="$CAST_DEVICE" bash /root/setup-helper.sh
+pct exec "$CTID" -- env HELPER_IP="$HELPER_IP" CAST_DEVICE="$CAST_DEVICE" CAST_ADDR="$CAST_ADDR" CAST_MODE="$CAST_MODE" TV_NAME="$TV_NAME" bash /root/setup-helper.sh
 
 cat <<DONE
 
