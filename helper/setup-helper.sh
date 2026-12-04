@@ -77,6 +77,8 @@ install -m 0755 /root/castctl /usr/local/bin/castctl
 install -m 0755 /root/tv-send.py /usr/local/bin/tv-send.py
 install -m 0755 /root/tv-stream.py /usr/local/bin/tv-stream.py
 install -m 0755 /root/tv-cast-ui.py /usr/local/bin/tv-cast-ui.py
+# 'pct exec' PATH may not include /usr/local/bin — /usr/bin always resolves
+ln -sf /usr/local/bin/castctl /usr/bin/castctl
 
 # nginx (only used by the HLS mode, harmless otherwise)
 install -m 0644 /root/nginx-tv-cast.conf /etc/nginx/sites-available/tv-cast
