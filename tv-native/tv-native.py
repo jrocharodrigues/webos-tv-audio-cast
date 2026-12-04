@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+"""tv-native — the whole helper in one process, running ON the rooted webOS TV.
+
+- spawns arecord (hw:0,10) and broadcasts PCM to connected clients
+- serves the endless streaming-WAV at /live.wav (chunked, 0xFFFFFFFF sizes)
+- serves the web UI at / (same page as the container version)
+- /api/* endpoints (status/start/stop/volume/mute/targets/select) call
+  go-chromecast (ARM build) by device NAME — no IPs anywhere.
+
+Config: /home/root/tv-cast/tv-cast-send.json
+  {"device": "Boom Box", "tv_name": "OLED42C34LA", "host_ip": null}
+
+No ffmpeg, no systemd, no LXC. stdlib only.
+"""
+import json
+import os
+import re
+import socket
+import subprocess
+import struct
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+DIR = "/home/root/tv-cast"
+CFG = DIR + "/tv-cast-send.json"
+GCBIN = DIR + "/bin/go-chromecast"
+DEV = os.environ.get("TV_DEV", "hw:0,10")
+PORT = 8081
+RATE = 48000
+CHUNK = 65536
+KEEP = 96   # keep ~4s of chunks in the ring
+
+def load_cfg():
+    try:
+        with open(CFG) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+def tv_name():
+    return load_cfg().get("tv_name") or "LG TV"
+
+def host_ip():
+    cfg = load_cfg().get("host_ip")
+    if cfg:
+        return cfg
+    for cmd in (["hostname", "-I"], ["ip", "-4", "-o", "addr", "show"]):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+            m = re.search(r"([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)", out)
+            if m and not m.group(1).startswith("127."):
+                return m.group(1)
+        except Exception:
+            pass
+    return "127.0.0.1"
+
+# --- capture + ring ----------------------------------------------------------
+_lock = threading.Lock()
+_chunks = {}          # seq -> bytes
+_seq = 0
+_running = False
+
+def capture_loop():
+    global _seq, _running
+    args = ["arecord", "-D", DEV, "-f", "S16_LE", "-c", "2", "-r", str(RATE), "-t", "raw", "-"]
+    while True:
+        try:
+            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except Exception as e:
+            print("arecord failed:", e)
+            time.sleep(3)
+            continue
+        _running = True
+        try:
+            while True:
+                data = proc.stdout.read(CHUNK)
+                if not data:
+                    break
+                with _lock:
+                    _seq += 1
+                    _chunks[_seq] = data
+                    if len(_chunks) > KEEP:
+                        for s in sorted(_chunks)[:-KEEP]:
+                            del _chunks[s]
+        except Exception:
+            pass
+        _running = False
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        time.sleep(3)
+
+def wav_header():
+    b = bytearray(44)
+    b[0:4] = b"RIFF"
+    struct.pack_into("<I", b, 4, 0xFFFFFFFF)
+    b[8:12] = b"WAVE"
+    b[12:16] = b"fmt "
+    struct.pack_into("<I", b, 16, 16)
+    struct.pack_into("<HH", b, 20, 1, 2)
+    struct.pack_into("<I", b, 24, RATE)
+    struct.pack_into("<I", b, 28, RATE * 4)
+    struct.pack_into("<HH", b, 32, 4, 16)
+    b[36:40] = b"data"
+    struct.pack_into("<I", b, 40, 0xFFFFFFFF)
+    return bytes(b)
+
+# --- go-chromecast helpers ---------------------------------------------------
+def run_gc(args, timeout=15, device=None):
+    name = device or load_cfg().get("device")
+    if not name:
+        raise SystemExit("no device configured in %s" % CFG)
+    out = subprocess.run([GCBIN, "-n", name] + args,
+                         capture_output=True, text=True, timeout=timeout)
+    return (out.stdout or "") + (out.stderr or "")
+
+def discovered_targets(timeout=8):
+    try:
+        out = subprocess.run([GCBIN, "ls", "--dns-timeout", str(timeout)],
+                             capture_output=True, text=True, timeout=timeout + 10)
+    except Exception:
+        return []
+    targets = []
+    for line in ((out.stdout or "") + (out.stderr or "")).splitlines():
+        m = re.search(r'device_name="([^"]*)"', line)
+        if not m:
+            continue
+        targets.append({"name": m.group(1)})
+    return targets
+
+def gc_status():
+    text = run_gc(["status"])
+    if re.search(r"^\s*Idle", text):
+        state = "idle"
+    else:
+        m = re.search(r"\(([A-Z_]+)\)", text)
+        state = m.group(1) if m else "unknown"
+    vol = re.search(r"volume=([0-9.]+)", text)
+    mut = re.search(r"muted=(true|false)", text)
+    return {
+        "state": state,
+        "title": tv_name() if state == "PLAYING" else None,
+        "volume": float(vol.group(1)) if vol else None,
+        "muted": mut.group(1) == "true" if mut else None,
+    }
+
+def gc_targets():
+    cfg = load_cfg()
+    targets = discovered_targets()
+    if cfg.get("device") and not any(t.get("name") == cfg["device"] for t in targets):
+        targets.append({"name": cfg["device"]})
+    return {"targets": targets, "current": cfg.get("device")}
+
+def gc_select(name):
+    cfg = load_cfg()
+    cfg["device"] = name
+    tmp = CFG + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(tmp, CFG)
+    return {"ok": True, "action": "select", "target": name}
+
+# --- web UI page (same as the container version) ------------------------------
+PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TV → Cast</title>
+<style>
+ *{box-sizing:border-box}
+ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  background:radial-gradient(1200px 600px at 50% -10%, #16202c 0%, #0d1218 60%);
+  color:#e8eaed;min-height:100vh;display:flex;justify-content:center;padding:2rem 1rem}
+ .app{width:100%;max-width:560px}
+ header{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.4rem}
+ .logo{font-size:1.25rem;font-weight:600;letter-spacing:.02em}
+ .state{font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;
+  padding:.35rem .8rem;border-radius:999px;background:#26323f;color:#8a94a0}
+ .state.playing{background:rgba(46,204,113,.15);color:#2ecc71}
+ .state.connecting{background:rgba(241,196,15,.12);color:#f1c40f}
+ .card{background:#161d26;border:1px solid #232d3a;border-radius:16px;padding:1.2rem;margin-bottom:1rem}
+ .now-title{font-size:1.9rem;font-weight:650}
+ .label{font-size:.75rem;text-transform:uppercase;letter-spacing:.1em;color:#8a94a0;margin-bottom:.7rem}
+ .pills{display:flex;flex-wrap:wrap;gap:.45rem}
+ .pill{padding:.45rem .95rem;border-radius:999px;background:#22303e;color:#cfd6dd;cursor:pointer;
+  border:1px solid transparent;font-size:.92rem;transition:all .15s}
+ .pill:hover{border-color:#3d4d5f;background:#283747}
+ .pill.active{background:#1f7a3d;border-color:#2ecc71;color:#fff}
+ .pill.playing::after{content:" ▶";font-size:.75rem;opacity:.85}
+ .controls{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+ #toggle{flex:1;min-width:170px;font-size:1.15rem;font-weight:600;padding:.9rem 1rem;border:0;
+  border-radius:12px;background:#1f7a3d;color:#fff;cursor:pointer;transition:all .15s}
+ #toggle:hover{filter:brightness(1.1)}
+ #toggle.playing{background:#8c2f2f}
+ #mute{background:#26323f;border:0;color:#cfd6dd;border-radius:10px;padding:.8rem 1.1rem;cursor:pointer}
+ #mute:hover{background:#2d3c4d}
+ .volwrap{display:flex;align-items:center;gap:.6rem;flex:2;min-width:200px}
+ .volwrap .vl{opacity:.8}
+ input[type=range]{flex:1;accent-color:#2ecc71}
+ #volVal{min-width:2.6rem;text-align:right;font-variant-numeric:tabular-nums;color:#9aa4af}
+ footer{display:flex;gap:.5rem;flex-wrap:wrap}
+ .chip{font-size:.75rem;color:#8a94a0;background:#131a22;border:1px solid #1f2937;
+  border-radius:999px;padding:.3rem .8rem}
+ #toast{position:fixed;bottom:1.4rem;left:50%;transform:translateX(-50%);background:#26323f;color:#fff;
+  padding:.6rem 1.2rem;border-radius:10px;opacity:0;transition:opacity .25s;font-size:.9rem;pointer-events:none}
+ #toast.err{background:#7a2b2b}
+</style></head><body>
+<div class="app">
+ <header>
+  <div class="logo">TV → Cast</div>
+  <div id="state" class="state">…</div>
+ </header>
+ <div class="card">
+  <div id="nowTitle" class="now-title">—</div>
+  <div id="nowSub" class="label" style="margin:.4rem 0 0">waiting…</div>
+ </div>
+ <div class="card">
+  <div class="label">Cast target</div>
+  <div id="targets" class="pills">scanning…</div>
+ </div>
+ <div class="card controls">
+  <button id="toggle">▶ Cast</button>
+  <div class="volwrap">
+   <span class="vl">🔊</span>
+   <input type="range" id="vol" min="0" max="1" step="0.02" value="0.4">
+   <span id="volVal">0.40</span>
+  </div>
+  <button id="mute">Mute</button>
+ </div>
+ <footer>
+  <span class="chip" id="encChip">capture: …</span>
+ </footer>
+</div>
+<div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+let toastTimer=null,lastStatus=null,current='start';
+function toast(msg,err){const t=$('toast');t.textContent=msg;t.className=err?'err':'';
+ t.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.opacity=0,2600);}
+async function api(path,opts){
+ try{const r=await fetch('/api/'+path,opts||{method:'GET'});return await r.json();}
+ catch(e){return {ok:false,error:String(e)}}
+}
+function busy(b,on){b.disabled=on;b.style.opacity=on?.5:1}
+function setState(s){
+ const st=$('state');
+ const p=String(s.state||'offline').toUpperCase();
+ if(p==='PLAYING'){st.textContent='Playing';st.className='state playing';}
+ else if(p==='BUFFERING'||p==='UNKNOWN'){st.textContent='Connecting';st.className='state connecting';}
+ else if(p==='IDLE'){st.textContent='Idle';st.className='state';}
+ else{st.textContent='Offline';st.className='state';}
+ current=p==='IDLE'?'start':'stop';
+ const t=$('toggle');
+ t.textContent=current==='start'?'▶ Cast':'■ Stop';
+ t.className=current==='start'?'':'playing';
+}
+$('toggle').onclick=async()=>{const b=$('toggle');busy(b,true);
+ const r=await api(current,{method:'POST'});busy(b,false);
+ toast(r.ok?(current==='start'?'Casting started':'Stopped'):('Failed: '+(r.error||r.out||'unknown')),!r.ok);
+ refresh();};
+$('mute').onclick=async()=>{const b=$('mute');busy(b,true);
+ const target=(lastStatus&&lastStatus.muted)?'off':'on';
+ const r=await api('mute?state='+target,{method:'POST'});busy(b,false);
+ toast(r.ok?(target==='on'?'Chromecast muted':'Chromecast unmuted'):'Mute failed',!r.ok);
+ refresh();};
+let volTimer=null;
+$('vol').oninput=e=>{$('volVal').textContent=(+e.target.value).toFixed(2);};
+$('vol').onchange=e=>{const v=e.target.value;
+ clearTimeout(volTimer);volTimer=setTimeout(async()=>{
+  const r=await api('volume?value='+encodeURIComponent(v),{method:'POST'});
+  if(!r.ok)toast('Volume failed: '+(r.error||''),true);},250);};
+async function loadTargets(){
+ const el=$('targets');
+ el.innerHTML='<span class="chip">scanning…</span>';
+ const t=await api('targets');
+ if(!t||!t.targets||!t.targets.length){el.innerHTML='<span class="chip">no devices found</span>';return;}
+ el.innerHTML='';
+ const playing=lastStatus&&String(lastStatus.state).toUpperCase()==='PLAYING';
+ for(const x of t.targets){
+  const b=document.createElement('button');
+  const active=x.name===t.current;
+  b.className='pill'+(active?' active':'')+(playing&&active?' playing':'');
+  b.textContent=x.name;
+  b.onclick=async()=>{
+   toast('Switching to '+x.name+'…');
+   const r=await api('select?target='+encodeURIComponent(x.name),{method:'POST'});
+   toast(r.ok?('Target: '+x.name):('Select failed: '+(r.error||'')),!r.ok);
+   refresh();loadTargets();
+  };
+  el.appendChild(b);
+ }
+}
+async function refresh(){
+ const s=await api('status');
+ if(!s||!s.state){setState({state:'offline'});
+  $('nowTitle').textContent='—';$('nowSub').textContent='backend offline';return;}
+ lastStatus=s;
+ setState(s);
+ $('nowTitle').textContent=(s.state==='PLAYING'&&s.title)?s.title:(s.state==='idle'?'Ready':'Connecting…');
+ $('nowSub').textContent=s.state==='idle'?'Nothing playing':'Streaming TV audio to the device';
+ $('mute').textContent=s.muted?'Unmute':'Mute';
+ if(typeof s.volume==='number'&&!isNaN(s.volume)&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=s.volume.toFixed(2);}
+ $('encChip').textContent=s.capture?'capture: running':'capture: restarting';
+}
+setInterval(refresh,4000);
+setInterval(loadTargets,15000);
+refresh();loadTargets();
+</script></body></html>"""
+
+# --- HTTP server -------------------------------------------------------------
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, code=200):
+        data = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path in ("/", "/index.html"):
+            data = PAGE.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        elif self.path.startswith("/live.wav"):
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                self.wfile.write(wav_header())
+                last = 0
+                with _lock:
+                    last = _seq
+                while True:
+                    with _lock:
+                        if _seq > last:
+                            for s in range(last + 1, _seq + 1):
+                                data = _chunks.get(s)
+                                if data:
+                                    try:
+                                        self.wfile.write(data)
+                                    except (BrokenPipeError, ConnectionResetError):
+                                        return
+                            last = _seq
+                    time.sleep(0.1)
+            except Exception:
+                pass
+        elif self.path.startswith("/api/"):
+            self.api()
+        else:
+            self._json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        if self.path.startswith("/api/"):
+            self.api()
+        else:
+            self._json({"error": "not found"}, 404)
+
+    def api(self):
+        q = parse_qs(urlparse(self.path).query)
+        name = urlparse(self.path).path[len("/api/"):]
+        try:
+            if name == "status":
+                s = gc_status()
+                s["capture"] = _running
+                s["url"] = "http://%s:%d/live.wav" % (host_ip(), PORT)
+                return self._json(s)
+            if name == "targets":
+                return self._json(gc_targets())
+            if name == "select":
+                t = (q.get("target") or [""])[0]
+                r = gc_select(t)
+                return self._json(r, 200 if r.get("ok") else 400)
+            if name == "start":
+                cfg = load_cfg()
+                url = "http://%s:%d/live.wav" % (host_ip(), PORT)
+                text = run_gc(["load", url, "-c", "audio/wav",
+                               "--transcode=false", "--detach"], timeout=25)
+                ok = "error" not in text.lower()
+                return self._json({"ok": ok, "action": "start",
+                                   "title": tv_name(), "url": url,
+                                   "out": text.strip()[-300:],
+                                   "error": None if ok else text.strip()[-300:]})
+            if name == "stop":
+                text = run_gc(["stop"])
+                return self._json({"ok": True, "out": text.strip()[-200:]})
+            if name == "volume":
+                v = min(1.0, max(0.0, float((q.get("value") or ["0.4"])[0])))
+                text = run_gc(["volume", "%.2f" % v])
+                return self._json({"ok": "error" not in text.lower(),
+                                   "error": text.strip()[-200:] if "error" in text.lower() else None})
+            if name == "mute":
+                state = (q.get("state") or ["toggle"])[0]
+                if state == "toggle":
+                    state = "off" if gc_status().get("muted") else "on"
+                if state not in ("on", "off"):
+                    return self._json({"ok": False, "error": "state must be on|off"}, 400)
+                text = run_gc(["mute" if state == "on" else "unmute"])
+                return self._json({"ok": True, "muted": state == "on"})
+        except Exception as e:
+            return self._json({"ok": False, "error": str(e)}, 500)
+        self._json({"error": "unknown endpoint"}, 404)
+
+if __name__ == "__main__":
+    os.makedirs(DIR, exist_ok=True)
+    threading.Thread(target=capture_loop, daemon=True).start()
+    print("tv-native: arecord %s -> :%d/live.wav, UI on /, sender %s"
+          % (DEV, PORT, GCBIN))
+    ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
