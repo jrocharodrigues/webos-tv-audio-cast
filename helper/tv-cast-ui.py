@@ -33,6 +33,12 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  #toggle{background:#1f7a3d} #toggle.playing{background:#8c2f2f} #mute{background:#37414c;min-width:150px}
  input[type=range]{width:62%;vertical-align:middle;accent-color:#2ecc71}
  .dim{color:#8a94a0;font-size:.85rem}
+ .pills{display:flex;flex-wrap:wrap;gap:.5rem}
+ .pill{padding:.5rem 1rem;border-radius:999px;background:#26323f;color:#e8eaed;cursor:pointer;border:2px solid transparent;font-size:.95rem}
+ .pill:hover{border-color:#4a5866}
+ .pill.active{background:#1f7a3d;border-color:#2ecc71}
+ .pill.playing::after{content:" ▶";font-size:.8rem}
+ .pill.dim{color:#8a94a0}
  .badge{padding:.2rem .6rem;border-radius:6px;background:#37414c;font-size:.85rem}
  .badge.playing{background:#1f7a3d}
  pre{background:#0a0d10;border-radius:8px;padding:.7rem;font-size:.75rem;overflow:auto;max-height:160px;white-space:pre-wrap}
@@ -45,8 +51,8 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  <div><span id="badge" class="badge">…</span> <span id="title" class="dim">checking…</span></div>
 </div>
 <div class="card">
- <label class="dim">Cast target</label><br>
- <select id="target"><option>…</option></select>
+ <div class="dim" style="margin-bottom:.5rem">Cast target</div>
+ <div id="targets" class="pills">scanning…</div>
 </div>
 <div class="card">
  <button id="toggle">▶ Cast</button>
@@ -91,21 +97,27 @@ $('mute').onclick=async()=>{const b=$('mute');busy(b,true);
  toast(r.ok?(target==='on'?'Chromecast muted':'Chromecast unmuted'):'Mute failed',!r.ok);refresh();};
 let volTimer=null;
 async function loadTargets(){
+ const el=$('targets');
+ el.innerHTML='<span class="dim">scanning…</span>';
  const t=await api('targets');
- if(!t||!t.targets)return;
- const sel=$('target');
- sel.innerHTML='';
+ if(!t||!t.targets||!t.targets.length){el.innerHTML='<span class="dim">no devices found'+(t&&t.error?(' — '+t.error):'')+'</span>';return;}
+ el.innerHTML='';
+ const playing=lastStatus&&String(lastStatus.state).toUpperCase()==='PLAYING';
  for(const x of t.targets){
-  const o=document.createElement('option');o.value=x.name;o.textContent=x.name+' ('+(x.host||'?')+')';
-  if(x.host===t.current)o.selected=true;
-  sel.appendChild(o);
+  const b=document.createElement('button');
+  const active=x.name===t.current;
+  b.className='pill'+(active?' active':'')+(playing&&active?' playing':'');
+  b.textContent=x.name+(x.host?(' · '+x.host):'');
+  b.title=x.host||'';
+  b.onclick=async()=>{
+   toast('Switching to '+x.name+'…');
+   const r=await api('select?target='+encodeURIComponent(x.name),{method:'POST'});
+   toast(r.ok?('Target: '+x.name):('Select failed: '+(r.error||'')),!r.ok);
+   refresh();loadTargets();
+  };
+  el.appendChild(b);
  }
 }
-$('target').onchange=async e=>{
- toast('Switching to '+e.target.value+'…');
- const r=await api('select?target='+encodeURIComponent(e.target.value),{method:'POST'});
- toast(r.ok?('Target: '+e.target.value):('Select failed: '+(r.error||'')),!r.ok);
- refresh();};
 $('vol').oninput=e=>{$('volVal').textContent=(+e.target.value).toFixed(2);};
 $('vol').onchange=async e=>{const v=e.target.value;
  toast('Setting volume '+v+'…');

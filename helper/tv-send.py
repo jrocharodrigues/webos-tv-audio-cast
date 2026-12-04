@@ -113,6 +113,9 @@ def main():
 
     if cmd == "targets":
         targets = discovered_targets() or load_static_targets()
+        # keep the current device visible even if it didn't answer discovery
+        if cfg.get("device") and not any(t.get("name") == cfg["device"] for t in targets):
+            targets.append({"name": cfg["device"], "host": cfg.get("host")})
         print(json.dumps({"targets": targets, "current": cfg.get("device")}))
     elif cmd == "select":
         name = sys.argv[2] if len(sys.argv) > 2 else ""
