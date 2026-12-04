@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""tv-send — Cast sender. Single tool: go-chromecast (proven reliable on
-Chromecast Audio: load, stop, volume, mute, status).
+"""tv-send — Cast sender. Single tool: go-chromecast.
+
+Fully name-based: the Cast device is addressed by its friendly name
+("Boom Box", "Home group", ...) and resolved via mDNS by go-chromecast
+itself (verified working inside the helper LXC). The optional "host" in
+the config is only a fallback when discovery fails.
 
 Config: /etc/tv-cast-send.json
-  {"host": "192.168.1.134", "url": "http://192.168.1.113:8082/live.mp3",
+  {"device": "Boom Box", "host": null, "url": "http://192.168.1.113:8082/live.mp3",
    "ctype": "audio/mpeg", "tv_name": "OLED42C34LA"}
 
 Commands:
-  tv-send start            start casting the configured stream
-  tv-send stop
-  tv-send volume 0.4
-  tv-send mute on|off
-  tv-send status           JSON: state/title/volume/muted
-
-Note: the Cast device shows the stream URL as its media title; the TV name
-(tv_name) is shown in the web UI / CLI status.
+  tv-send targets           auto-discovered device/group list + current
+  tv-send select <name>     switch the active target by friendly name
+  tv-send start / stop / volume <0-1> / mute on|off / status
 """
 import json
 import os
@@ -29,19 +28,6 @@ GCBIN = "/usr/local/bin/go-chromecast"
 HOST_CACHE = "/srv/tv-cast/cast-host.cache"
 CACHE_TTL = 900  # 15 min
 
-def load_targets():
-    try:
-        with open(TARGETS) as f:
-            return json.load(f).get("targets", [])
-    except Exception:
-        return []
-
-def save_cfg(cfg):
-    tmp = CFG + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(cfg, f, indent=2)
-    os.replace(tmp, CFG)
-
 def load_cfg():
     try:
         with open(CFG) as f:
@@ -49,8 +35,21 @@ def load_cfg():
     except Exception:
         return {}
 
+def save_cfg(cfg):
+    tmp = CFG + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(tmp, CFG)
+
 def tv_name(cfg):
     return cfg.get("tv_name") or "LG TV"
+
+def load_static_targets():
+    try:
+        with open(TARGETS) as f:
+            return json.load(f).get("targets", [])
+    except Exception:
+        return []
 
 def cached_host():
     try:
@@ -72,26 +71,63 @@ def save_host(ip):
     except Exception:
         pass
 
+def discovered_targets(timeout=8):
+    """Parse 'go-chromecast ls' (mDNS) into [{name, host}]."""
+    try:
+        out = subprocess.run([GCBIN, "ls", "--dns-timeout", str(timeout)],
+                             capture_output=True, text=True, timeout=timeout + 10)
+    except Exception:
+        return []
+    targets = []
+    for line in ((out.stdout or "") + (out.stderr or "")).splitlines():
+        m = re.search(r'device_name="([^"]*)"', line)
+        if not m:
+            continue
+        a = re.search(r'address="([^"]*)"', line)
+        host = a.group(1).rsplit(":", 1)[0] if a else None
+        targets.append({"name": m.group(1), "host": host})
+    return targets
+
 def main():
     if len(sys.argv) < 2:
-        print("usage: tv-send {start|stop|volume <0-1>|mute on|off|status}")
+        print("usage: tv-send {targets|select <name>|start|stop|volume <0-1>|mute on|off|status}")
         return 1
     cmd = sys.argv[1]
     cfg = load_cfg()
 
-    def gc_host():
-        host = cfg.get("host") or cached_host()
-        if not host:
-            raise SystemExit('no device host known — set "host" in %s (or run once with CAST_ADDR)' % CFG)
-        return host
-
     def run_gc(args, timeout=15):
-        out = subprocess.run([GCBIN, "-a", gc_host(), "-p", "8009"] + args,
-                             capture_output=True, text=True, timeout=timeout)
-        return (out.stdout or "") + (out.stderr or "")
+        # name first (mDNS resolution, works in the LXC); host as fallback.
+        name = cfg.get("device")
+        if name:
+            out = subprocess.run([GCBIN, "-n", name] + args,
+                                 capture_output=True, text=True, timeout=timeout)
+            text = (out.stdout or "") + (out.stderr or "")
+            if "no cast devices found" not in text and "unable to find" not in text:
+                return text
+        host = cfg.get("host") or cached_host()
+        if host:
+            out = subprocess.run([GCBIN, "-a", host, "-p", "8009"] + args,
+                                 capture_output=True, text=True, timeout=timeout)
+            return (out.stdout or "") + (out.stderr or "")
+        raise SystemExit("device %r not found via mDNS (and no fallback host configured)" % (name or "?"))
 
-    if cmd == "start":
-        save_host(gc_host())
+    if cmd == "targets":
+        targets = discovered_targets() or load_static_targets()
+        print(json.dumps({"targets": targets, "current": cfg.get("device")}))
+    elif cmd == "select":
+        name = sys.argv[2] if len(sys.argv) > 2 else ""
+        host = None
+        for t in discovered_targets() + load_static_targets():
+            if t.get("name") == name:
+                host = t.get("host")
+                break
+        cfg["device"] = name
+        if host:
+            cfg["host"] = host
+            save_host(host)
+        save_cfg(cfg)
+        print(json.dumps({"ok": True, "action": "select", "target": name, "host": host}))
+    elif cmd == "start":
         text = run_gc(["load", cfg["url"], "-c", cfg.get("ctype", "audio/mpeg"),
                        "--transcode=false", "--detach"], timeout=25)
         ok = "error" not in text.lower()
@@ -108,21 +144,6 @@ def main():
         on = sys.argv[2] == "on"
         run_gc(["mute" if on else "unmute"])
         print(json.dumps({"ok": True, "action": "mute", "muted": on}))
-    elif cmd == "targets":
-        print(json.dumps({"targets": load_targets(), "current": cfg.get("host")}))
-    elif cmd == "select":
-        name = sys.argv[2] if len(sys.argv) > 2 else ""
-        for t in load_targets():
-            if t.get("name") == name:
-                cfg["host"] = t.get("host")
-                cfg["device"] = t.get("name")
-                save_cfg(cfg)
-                save_host(t.get("host"))
-                print(json.dumps({"ok": True, "action": "select", "target": name,
-                                  "host": t.get("host")}))
-                return 0
-        print(json.dumps({"ok": False, "error": "no such target: %r" % name}))
-        return 1
     elif cmd == "status":
         try:
             text = run_gc(["status"])
