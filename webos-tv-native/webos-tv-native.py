@@ -163,6 +163,51 @@ def gc_select(name):
     os.replace(tmp, CFG)
     return {"ok": True, "action": "select", "target": name}
 
+# --- TV power state: auto-stop (always) + auto-start (optional) -----------------
+def tv_power_state():
+    try:
+        out = subprocess.run(["luna-send", "-n", "1", "-f",
+                              "luna://com.webos.service.tvpower/power/getPowerState"],
+                             capture_output=True, text=True, timeout=10)
+        m = re.search(r'"state"\s*:\s*"([^"]+)"', out.stdout or "")
+        return m.group(1) if m else None
+    except Exception:
+        return None
+
+def cast_start():
+    cfg = load_cfg()
+    if not cfg.get("device"):
+        return
+    url = "http://%s:%d/live.wav" % (host_ip(), PORT)
+    try:
+        run_gc(["load", url, "-c", "audio/wav", "--transcode=false", "--detach"],
+               timeout=25, device=cfg["device"])
+    except Exception as e:
+        print("power: auto-start failed:", e)
+
+def power_loop():
+    # Auto-stop is always on: when the TV leaves Active, stop the cast.
+    # Auto-start only when config "auto_start" is true.
+    was_active = True
+    while True:
+        state = tv_power_state()
+        if state is not None and state != "Active":
+            if was_active:
+                print("power: TV left Active (%s) — stopping cast" % state)
+                try:
+                    run_gc(["stop"], device=load_cfg().get("device") or None)
+                except Exception as e:
+                    print("power: stop failed:", e)
+                was_active = False
+        elif state == "Active":
+            if not was_active:
+                print("power: TV Active again")
+                if load_cfg().get("auto_start"):
+                    time.sleep(5)
+                    cast_start()
+                was_active = True
+        time.sleep(5)
+
 # --- web UI page (same as the container version) ------------------------------
 PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -425,6 +470,7 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     os.makedirs(DIR, exist_ok=True)
     threading.Thread(target=capture_loop, daemon=True).start()
+    threading.Thread(target=power_loop, daemon=True).start()
     print("webos-tv-native: arecord %s -> :%d/live.wav, UI on /, sender %s"
           % (DEV, PORT, GCBIN))
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
