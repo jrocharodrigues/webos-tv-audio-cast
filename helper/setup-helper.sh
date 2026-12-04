@@ -79,9 +79,13 @@ printf ']}\n' >> /etc/tv-cast-targets.json
 
 echo "==> install everything (units + binaries first, THEN enable services)"
 mkdir -p /srv/tv-cast/hls
-# No login: lock root, like a UI-created Proxmox CT. Access is from the host:
-#   pct enter <CTID>  /  pct exec <CTID> -- <cmd>
-passwd -l root >/dev/null 2>&1 || true
+# Root access: set ROOT_PASSWORD to allow 'pct enter' login; default is
+# locked (host access via pct exec only, like a UI-created CT).
+if [ -n "$ROOT_PASSWORD" ]; then
+  echo "root:$ROOT_PASSWORD" | chpasswd
+else
+  passwd -l root >/dev/null 2>&1 || true
+fi
 systemctl disable icecast2 2>/dev/null || true   # legacy leftovers
 
 # systemd units
