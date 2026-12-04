@@ -137,9 +137,9 @@ if [ "$ASK" -eq 1 ]; then
     fi
   fi
   CAST_DEVICE=$(winput "Chromecast" "Device name as shown in the Google Home app:" "${CAST_DEVICE:-Chromecast Audio}")
-  CAST_MODE=$(wradio "Cast device type" "Which kind of Cast device?" "${CAST_MODE:-mp3}" \
+  CAST_MODE=$(wradio "Cast device type" "Which kind of Cast device?" "${CAST_MODE:-wav}" \
+    "wav" "Audio-only, lossless WAV (zero CPU encoding — default)" \
     "mp3" "Audio-only (Chromecast Audio / Nest speaker)" \
-    "wav" "Audio-only, lossless WAV (zero CPU encoding)" \
     "hls" "Video (Chromecast with Google TV)")
   TV_NAME=$(winput "TV name" "Metadata shown on the Cast device:" "${TV_NAME:-LG TV}")
   if [ -z "$CAST_ADDR" ]; then
@@ -152,7 +152,7 @@ CTID="${CTID:-$DEFAULT_CTID}"
 STORAGE="${STORAGE:-$DEFAULT_STORAGE}"
 BRIDGE="${BRIDGE:-vmbr0}"
 CAST_DEVICE="${CAST_DEVICE:-Chromecast Audio}"
-CAST_MODE="${CAST_MODE:-mp3}"
+CAST_MODE="${CAST_MODE:-wav}"
 TV_NAME="${TV_NAME:-LG TV}"
 
 [ -f "/etc/pve/lxc/$CTID.conf" ] && fail "CT $CTID already exists — remove it or set CTID="

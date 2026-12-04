@@ -18,7 +18,7 @@ BASE_URL="${BASE_URL:-https://raw.githubusercontent.com/jrocharodrigues/webos-tv
 HELPER_IP="${HELPER_IP:-}"
 CAST_DEVICE="${CAST_DEVICE:-Chromecast Audio}"
 CAST_ADDR="${CAST_ADDR:-}"
-CAST_MODE="${CAST_MODE:-mp3}"
+CAST_MODE="${CAST_MODE:-wav}"
 TV_NAME="${TV_NAME:-LG TV}"
 
 fetch() { # fetch <repo-relative path> <dest>
