@@ -32,7 +32,8 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nginx curl ca-certi
 
 echo "==> pychromecast check (apt package above; pip only as fallback)"
 python3 -c "import pychromecast; print('    pychromecast ok')" 2>/dev/null || {
-  echo "    apt package unusable — trying pip"
+  echo "    apt package unusable — removing it and trying pip instead"
+  apt-get remove -y -qq python3-pychromecast
   pip3 install -q --break-system-packages pychromecast || pip3 install -q pychromecast
 }
 python3 -c "import pychromecast" || { echo "ERROR: pychromecast is not importable"; exit 1; }
