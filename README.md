@@ -203,20 +203,23 @@ ssh root@<TV_IP> "luna-send -f -n 1 luna://com.webos.service.apiadapter/audio/se
 call is the one that really does.)
 `castctl` has a `tv-mute on|off` shortcut if you set `TV_HOST`.
 
-## Chromecast Audio / audio-only Cast devices — use the MP3 endpoint
+## Chromecast Audio / audio-only Cast devices — use the MP3/Icecast endpoint
 
 **Audio-only Cast devices (Chromecast Audio, Nest/Google Home speakers) do not
-decode HLS** in the Default Media Receiver — they play progressive MP3/AAC.
-If your target is one of these, use `tv-cast-mp3.service` instead of the HLS
-segmenter (verified on a Chromecast Audio):
+decode HLS** in the Default Media Receiver — they play progressive MP3/AAC
+streams (Icecast-style), which is also why a plain file served by nginx stops
+after a few seconds (Content-Length is fixed at request time). The helper runs
+an Icecast server for exactly this. Verified on a Chromecast Audio:
 
 ```sh
-pct exec <CTID> -- bash -c "curl -fsSL 'https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/helper/tv-cast-mp3.service' -o /etc/systemd/system/tv-cast-mp3.service && systemctl daemon-reload && systemctl disable --now tv-cast-hls && systemctl enable --now tv-cast-mp3"
-pct exec <CTID> -- env SEG_UNIT=tv-cast-mp3 STREAM_URL=http://<helper-ip>:8080/live.mp3 STREAM_CT=audio/mpeg /usr/local/bin/castctl start
+pct exec <CTID> -- bash -c "curl -fsSL 'https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/helper/setup-helper.sh' -o /root/setup-helper.sh"
+pct exec <CTID> -- env CAST_MODE=mp3 HELPER_IP=<helper-ip> CAST_DEVICE="Boom Box" bash /root/setup-helper.sh
+pct exec <CTID> -- env CAST_ADDR=<cca-ip> /usr/local/bin/castctl start
 ```
 
-(Video Cast targets — Chromecast with Google TV etc. — should keep the HLS
-segmenter: it has a sliding window and survives TV dropouts.)
+Stream URL: `http://<helper-ip>:8000/tv` (Icecast). (Video Cast targets —
+Chromecast with Google TV etc. — should keep the HLS segmenter: sliding window,
+survives TV dropouts.)
 
 ## Tuning & troubleshooting
 
