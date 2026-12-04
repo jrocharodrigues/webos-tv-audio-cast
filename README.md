@@ -45,7 +45,7 @@ WebSocket) can get this to ~1–3 s.
 | [helper/setup-helper.sh](helper/setup-helper.sh) | inside the LXC | Installs ffmpeg, pychromecast, stream server, web UI |
 | [helper/tv-cast-mp3.service](helper/tv-cast-mp3.service) | LXC (systemd) | `ffmpeg tcp://:48000 → mp3` growing file (one conversion) |
 | [helper/tv-stream.py](helper/tv-stream.py) + [tv-stream.service](helper/tv-stream.service) | LXC (systemd) | Chunked endless stream on :8082 |
-| [helper/tv-send.py](helper/tv-send.py) | LXC | pychromecast sender: name discovery, volume, mute, **metadata** |
+| [helper/tv-send.py](helper/tv-send.py) | LXC | go-chromecast sender: load, stop, volume, mute, status |
 | [helper/castctl](helper/castctl) | LXC | `start / stop / status / volume / mute` CLI wrapper |
 | [helper/tv-cast-ui.py](helper/tv-cast-ui.py) + [tv-cast-ui.service](helper/tv-cast-ui.service) | LXC (systemd) | Web UI on :8081 (state, volume, mute, feedback) |
 | [helper/tv-cast-hls.service](helper/tv-cast-hls.service) + [nginx-tv-cast.conf](helper/nginx-tv-cast.conf) | LXC | Optional HLS path for video Cast targets |
@@ -226,9 +226,10 @@ pct exec <CTID> -- env CAST_MODE=mp3 HELPER_IP=<helper-ip> CAST_DEVICE="Boom Box
 pct exec <CTID> -- castctl start
 ```
 
-`CAST_ADDR=<ip>` optionally pins the device as a fallback; `tv-send.py`
-discovers it by name (mDNS) first. Metadata on the device is just the TV's
-name — set `TV_NAME="OLED42C34LA"` (default `LG TV`).
+`CAST_ADDR=<ip>` pins the device host (required — mDNS discovery doesn't
+cross into the LXC). The Cast device shows the stream URL as its media title;
+the TV name (`TV_NAME`, default `LG TV`) is shown in the web UI and CLI
+status.
 
 ## Tuning & troubleshooting
 
