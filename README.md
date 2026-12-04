@@ -72,7 +72,7 @@ Settings via environment variables (all optional):
 | `GATEWAY` | — | Required with `STATIC_IP` |
 | `CAST_DEVICE` | `Chromecast Audio` | Your device's cast name (see `go-chromecast ls`) |
 | `MEMORY` / `CORES` | `512` / `1` | Container resources |
-| `TEMPLATE` | `debian-12-standard_12.7-1_amd64.tar.zst` | LXC template (auto-downloaded if missing) |
+| `TEMPLATE` | *(auto)* | LXC template — auto-picks the newest `debian-12-standard` your mirror offers; set it to pin a specific one |
 
 Example — static IP and a real cast name:
 

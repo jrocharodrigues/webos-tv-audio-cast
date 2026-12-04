@@ -15,7 +15,7 @@ set -eE -o pipefail
 
 CTID="${CTID:-8100}"
 STORAGE="${STORAGE:-local-lvm}"
-TEMPLATE="${TEMPLATE:-debian-12-standard_12.7-1_amd64.tar.zst}"
+TEMPLATE="${TEMPLATE:-}"
 BRIDGE="${BRIDGE:-vmbr0}"
 MEMORY="${MEMORY:-512}"
 CORES="${CORES:-1}"
@@ -49,6 +49,24 @@ if [ -n "$STATIC_IP" ] && [ -z "$GATEWAY" ]; then
   fail "STATIC_IP set but GATEWAY missing (needed for the container's network config)"
 fi
 
+# --- Template: auto-pick newest debian-12-standard unless TEMPLATE is set -----
+TMPL_AVAIL="$(pveam available 2>/dev/null || true)"
+if [ -z "$TEMPLATE" ]; then
+  TEMPLATE=$(echo "$TMPL_AVAIL" | awk '{print $2}' | grep '^debian-12-standard_.*_amd64\.tar\.zst$' | sort -V | tail -1)
+  [ -n "$TEMPLATE" ] || fail "no debian-12-standard template offered by your mirror — run 'pveam available' and set TEMPLATE="
+  msg "Auto-picked template: $TEMPLATE"
+else
+  if ! echo "$TMPL_AVAIL" | grep -q "$TEMPLATE"; then
+    fail "template '$TEMPLATE' is not offered by your mirror. 'pveam available' shows:$(echo "$TMPL_AVAIL" | grep -i debian | sed 's/^/\n  /')"
+  fi
+fi
+
+if ! pveam list local 2>/dev/null | grep -q "$TEMPLATE"; then
+  msg "Template $TEMPLATE missing — downloading (this can take a minute)..."
+  pveam update >/dev/null
+  pveam download local "$TEMPLATE" || fail "template download failed — check 'pveam list local' / storage, or set TEMPLATE="
+fi
+
 msg "Settings:"
 echo "  CTID        = $CTID"
 echo "  Storage     = $STORAGE"
@@ -58,13 +76,6 @@ echo "  Memory/Core = ${MEMORY}MB / $CORES"
 echo "  Network     = ${STATIC_IP:-dhcp (set STATIC_IP=ip/cidr for static)}"
 echo "  Cast device = ${CAST_DEVICE:-(default 'Chromecast Audio')}"
 echo
-
-# --- Template ---------------------------------------------------------------
-if ! pveam list local 2>/dev/null | grep -q "$TEMPLATE"; then
-  msg "Template $TEMPLATE missing — downloading (this can take a minute)..."
-  pveam update
-  pveam download local "$TEMPLATE" || fail "template download failed; check storage or set TEMPLATE="
-fi
 
 # --- Create + start the container -------------------------------------------
 NET="name=eth0,bridge=$BRIDGE,ip=dhcp"
