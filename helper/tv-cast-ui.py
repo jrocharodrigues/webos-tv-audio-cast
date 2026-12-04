@@ -30,7 +30,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  .card{background:#1a212b;border-radius:12px;padding:1rem;margin:1rem 0}
  button{font-size:1rem;border:0;border-radius:8px;padding:.65rem 1rem;margin:.3rem .4rem .3rem 0;cursor:pointer;color:#fff}
  button:disabled{opacity:.45;cursor:wait}
- #start{background:#1f7a3d} #stop{background:#8c2f2f} #mute{background:#37414c;min-width:110px}
+ #toggle{background:#1f7a3d} #toggle.playing{background:#8c2f2f} #mute{background:#37414c;min-width:150px}
  input[type=range]{width:62%;vertical-align:middle;accent-color:#2ecc71}
  .dim{color:#8a94a0;font-size:.85rem}
  .badge{padding:.2rem .6rem;border-radius:6px;background:#37414c;font-size:.85rem}
@@ -45,9 +45,8 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  <div><span id="badge" class="badge">…</span> <span id="title" class="dim">checking…</span></div>
 </div>
 <div class="card">
- <button id="start">▶ Cast</button>
- <button id="stop">■ Stop</button>
- <button id="mute">Mute device</button>
+ <button id="toggle">▶ Cast</button>
+ <button id="mute">Mute Chromecast</button>
 </div>
 <div class="card">
  <label>Device volume</label><br>
@@ -66,16 +65,23 @@ async function api(path,opts){
  try{const r=await fetch('/api/'+path,opts||{method:'GET'});return await r.json();}
  catch(e){return {ok:false,error:String(e)};}
 }
-function busy(btn,on){btn.disabled=on;btn.dataset.label=btn.textContent;}
-$('start').onclick=async()=>{const b=$('start');busy(b,true);b.textContent='Starting…';
- const r=await api('start',{method:'POST'});busy(b,false);b.textContent='▶ Cast';
- toast(r.ok?'Casting started':'Start failed: '+(r.error||'unknown'),!r.ok);refresh();};
-$('stop').onclick=async()=>{const b=$('stop');busy(b,true);b.textContent='Stopping…';
- const r=await api('stop',{method:'POST'});busy(b,false);b.textContent='■ Stop';
- toast(r.ok?'Stopped':'Stop failed: '+(r.error||'unknown'),!r.ok);refresh();};
+function busy(btn,on){btn.disabled=on;}
+let current='start';
+function setToggle(s){
+ // one button: Cast when idle, Stop whenever a session exists (incl. UNKNOWN)
+ current=(s.state==='IDLE')?'start':'stop';
+ const t=$('toggle');
+ t.textContent=current==='start'?'▶ Cast':'■ Stop';
+ t.className=current==='start'?'':'playing';
+}
+$('toggle').onclick=async()=>{const b=$('toggle');busy(b,true);
+ const r=await api(current,{method:'POST'});
+ busy(b,false);
+ toast(r.ok?(current==='start'?'Casting started':'Stopped'):'Failed: '+(r.error||r.out||'unknown'),!r.ok);
+ refresh();};
 $('mute').onclick=async()=>{const b=$('mute');busy(b,true);
  const r=await api('mute',{method:'POST'});busy(b,false);
- toast(r.ok?(r.muted?'Device muted':'Device unmuted'):'Mute failed',!r.ok);refresh();};
+ toast(r.ok?(r.muted?'Chromecast muted':'Chromecast unmuted'):'Mute failed',!r.ok);refresh();};
 let volTimer=null;
 $('vol').oninput=e=>{$('volVal').textContent=(+e.target.value).toFixed(2);};
 $('vol').onchange=async e=>{const v=e.target.value;
@@ -89,8 +95,9 @@ async function refresh(){
   $('title').textContent=s&&s.error?('backend: '+s.error):'backend offline';$('status').textContent='waiting for backend…';return;}
  $('dot').className='dot'+(s.state==='PLAYING'?' playing':'');
  $('badge').textContent=s.state;$('badge').className='badge'+(s.state==='PLAYING'?' playing':'');
+ setToggle(s);
  $('title').textContent=(s.state==='PLAYING'&&s.title)?s.title:(s.error?'error: '+s.error:'idle');
- $('mute').textContent=s.muted?'Unmute device':'Mute device';
+ $('mute').textContent=s.muted?'Unmute Chromecast':'Mute Chromecast';
  if(typeof s.volume==='number'&&!isNaN(s.volume)&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=s.volume.toFixed(2);}
  $('latency').textContent=s.age!=null?('~'+s.age+'s behind live'):'';
  $('status').textContent=[ 'encoder: '+(s.service||'?'), 'device: '+(s.state||'?'),
