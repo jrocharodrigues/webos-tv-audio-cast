@@ -102,10 +102,10 @@ class H(BaseHTTPRequestHandler):
         q = parse_qs(urlparse(self.path).query)
         name = urlparse(self.path).path[len("/api/"):]
         if name == "status":
-            svc = run(["systemctl", "is-active", "tv-cast-hls"], 5)
+            svc = run(["systemctl", "is-active", "tv-cast-hls", "tv-cast-mp3"], 5)
             cast = run([CASTCTL, "status"], 15)
             seg = run(["bash", "-c",
-                       "ls -t /srv/tv-cast/hls/*.ts 2>/dev/null | tail -1 | xargs -r stat -c %Y 2>/dev/null"], 5)
+                       "ls -t /srv/tv-cast/hls/* 2>/dev/null | head -1 | xargs -r stat -c %Y 2>/dev/null"], 5)
             latency = ""
             if seg.get("out", "").strip().isdigit():
                 import time
