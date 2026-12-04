@@ -46,11 +46,10 @@ command -v pct >/dev/null 2>&1 || fail "pct not found — run this on a Proxmox 
 
 # --- Auto-pick the next free CTID when not pinned ---------------------------------
 if [ -z "$CTID" ]; then
-  for id in $(seq 8100 8300); do
-    if [ ! -f "/etc/pve/lxc/$id.conf" ]; then CTID=$id; break; fi
-  done
-  [ -n "$CTID" ] || fail "no free CTID in 8100-8300 — set CTID="
-  msg "Auto-picked free CTID: $CTID"
+  HIGH=$(ls /etc/pve/lxc/*.conf 2>/dev/null | sed -n 's|.*/\([0-9][0-9]*\)\.conf|\1|p' | sort -n | tail -1)
+  CTID=$(( ${HIGH:-99} + 1 ))
+  while [ -f "/etc/pve/lxc/$CTID.conf" ]; do CTID=$((CTID + 1)); done
+  msg "Auto-picked free CTID: $CTID (after your highest, $HIGH)"
 fi
 
 [ -f "/etc/pve/lxc/$CTID.conf" ] && fail "CT $CTID already exists — remove it or set CTID="
