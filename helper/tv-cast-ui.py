@@ -89,7 +89,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
-let toastTimer=null,lastStatus=null,current='start';
+let toastTimer=null,lastStatus=null,current='start',currentTarget=null;
 function toast(msg,err){const t=$('toast');t.textContent=msg;t.className=err?'err':'';
  t.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.opacity=0,2600);}
 async function api(path,opts){
@@ -109,7 +109,9 @@ function setState(s){
  t.textContent=current==='start'?'▶ Cast':'■ Stop';
  t.className=current==='start'?'':'playing';
 }
-$('toggle').onclick=async()=>{const b=$('toggle');busy(b,true);
+$('toggle').onclick=async()=>{const b=$('toggle');
+ if(current==='start'&&!currentTarget){toast('Pick a cast target above first');return;}
+ busy(b,true);
  const r=await api(current,{method:'POST'});busy(b,false);
  toast(r.ok?(current==='start'?'Casting started':'Stopped'):('Failed: '+(r.error||r.out||'unknown')),!r.ok);
  refresh();};
@@ -129,6 +131,7 @@ async function loadTargets(){
  el.innerHTML='<span class="chip">scanning…</span>';
  const t=await api('targets');
  if(!t||!t.targets||!t.targets.length){el.innerHTML='<span class="chip">no devices found</span>';return;}
+ currentTarget=t.current||null;
  el.innerHTML='';
  const playing=lastStatus&&String(lastStatus.state).toUpperCase()==='PLAYING';
  for(const x of t.targets){

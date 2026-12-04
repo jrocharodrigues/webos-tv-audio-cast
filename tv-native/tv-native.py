@@ -375,7 +375,11 @@ class H(BaseHTTPRequestHandler):
         name = urlparse(self.path).path[len("/api/"):]
         try:
             if name == "status":
-                s = gc_status()
+                cfg = load_cfg()
+                if not cfg.get("device"):
+                    s = {"state": "idle", "title": None, "volume": None, "muted": None}
+                else:
+                    s = gc_status()
                 s["capture"] = _running
                 s["url"] = "http://%s:%d/live.wav" % (host_ip(), PORT)
                 return self._json(s)
@@ -387,6 +391,9 @@ class H(BaseHTTPRequestHandler):
                 return self._json(r, 200 if r.get("ok") else 400)
             if name == "start":
                 cfg = load_cfg()
+                if not cfg.get("device"):
+                    return self._json({"ok": False, "action": "start",
+                                       "error": "select a cast target first"}, 400)
                 url = "http://%s:%d/live.wav" % (host_ip(), PORT)
                 text = run_gc(["load", url, "-c", "audio/wav",
                                "--transcode=false", "--detach"], timeout=25)

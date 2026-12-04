@@ -5,8 +5,8 @@
 # Usage: sh install.sh <TV_IP> [device_name]
 set -e
 
-TV="${1:?usage: sh install.sh <TV_IP> [device_name]}"
-DEVICE="${2:-Boom Box}"
+TV="${1:?usage: sh install.sh <TV_IP> [device_name] [tv_name]}"
+DEVICE="${2:-}"
 TVNAME="${3:-OLED42C34LA}"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 

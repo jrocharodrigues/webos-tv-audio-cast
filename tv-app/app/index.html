@@ -34,7 +34,7 @@
 </div>
 <script>
 const BASE='http://127.0.0.1:8081';   // tv-native: the helper runs on the TV itself
-let st={},targets=[],ti=0,current='start';
+let st={},targets=[],ti=0,current='start',currentTarget=null;
 const $=id=>document.getElementById(id);
 async function api(p,o){
  try{const r=await fetch(BASE+'/api/'+p,o||{method:'GET'});return await r.json();}
@@ -58,8 +58,9 @@ async function loadTargets(){
  const t=await api('targets');
  if(t&&t.targets&&t.targets.length){
   targets=t.targets;
+  currentTarget=t.current||null;
   const cur=t.current||'';
-  const i=targets.findIndex(x=>x.host===cur);
+  const i=targets.findIndex(x=>x.name===cur);
   if(i>=0)ti=i;
   renderTarget();
  }
@@ -73,12 +74,18 @@ async function commitTarget(){
  if(!x)return;
  toast('switching to '+x.name+'…');
  const r=await api('select?target='+encodeURIComponent(x.name),{method:'POST'});
- toast(r.ok?('Target: '+x.name):('Select failed: '+(r.error||'')));
+ if(r.ok){currentTarget=x.name;toast('Target: '+x.name);}
+ else toast('Select failed: '+(r.error||''));
  refresh();
 }
 $('tprev').onclick=()=>{if(targets.length){ti=(ti-1+targets.length)%targets.length;renderTarget();commitTarget();}};
 $('tnext').onclick=()=>{if(targets.length){ti=(ti+1)%targets.length;renderTarget();commitTarget();}};
 $('toggle').onclick=async()=>{
+ if(current==='start'&&!currentTarget){
+  if(targets.length){toast('using '+targets[ti].name+'…');await commitTarget();}
+  else{toast('no cast targets found');return;}
+  if(!currentTarget)return;
+ }
  toast(current==='start'?'starting…':'stopping…');
  const r=await api(current,{method:'POST'});
  toast(r.ok?(current==='start'?'Casting started':'Stopped'):('Failed: '+(r.error||r.out||'')));
