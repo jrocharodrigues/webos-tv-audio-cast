@@ -100,7 +100,15 @@ def main():
     cmd = sys.argv[1]
     cfg = load_cfg()
     cast, _ok = get_cast(cfg, refresh=(cmd == "start"))
-    cast.wait(timeout=10)
+    try:
+        cast.wait(timeout=10)
+    except Exception:
+        # Receiver app not running (e.g. right after stop/quit_app):
+        # report idle instead of failing the whole call.
+        if cmd == "status":
+            print(json.dumps({"state": "idle", "title": None, "volume": None, "muted": None}))
+            return 0
+        raise
     mc = cast.media_controller
 
     if cmd == "start":
