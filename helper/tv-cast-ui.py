@@ -79,9 +79,12 @@ $('toggle').onclick=async()=>{const b=$('toggle');busy(b,true);
  busy(b,false);
  toast(r.ok?(current==='start'?'Casting started':'Stopped'):'Failed: '+(r.error||r.out||'unknown'),!r.ok);
  refresh();};
+let lastStatus=null;
 $('mute').onclick=async()=>{const b=$('mute');busy(b,true);
- const r=await api('mute',{method:'POST'});busy(b,false);
- toast(r.ok?(r.muted?'Chromecast muted':'Chromecast unmuted'):'Mute failed',!r.ok);refresh();};
+ // stateless: tell the backend exactly what to do (no stale-cache guessing)
+ const target=(lastStatus&&lastStatus.muted)?'off':'on';
+ const r=await api('mute?state='+target,{method:'POST'});busy(b,false);
+ toast(r.ok?(target==='on'?'Chromecast muted':'Chromecast unmuted'):'Mute failed',!r.ok);refresh();};
 let volTimer=null;
 $('vol').oninput=e=>{$('volVal').textContent=(+e.target.value).toFixed(2);};
 $('vol').onchange=async e=>{const v=e.target.value;
@@ -93,6 +96,7 @@ async function refresh(){
  const s=await api('status');
  if(!s||!s.state){$('dot').className='dot';$('badge').textContent='offline';$('badge').className='badge';
   $('title').textContent=s&&s.error?('backend: '+s.error):'backend offline';$('status').textContent='waiting for backend…';return;}
+ lastStatus=s;
  $('dot').className='dot'+(s.state==='PLAYING'?' playing':'');
  $('badge').textContent=s.state;$('badge').className='badge'+(s.state==='PLAYING'?' playing':'');
  setToggle(s);
@@ -100,7 +104,9 @@ async function refresh(){
  $('mute').textContent=s.muted?'Unmute Chromecast':'Mute Chromecast';
  if(typeof s.volume==='number'&&!isNaN(s.volume)&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=s.volume.toFixed(2);}
  $('latency').textContent=s.age!=null?('~'+s.age+'s behind live'):'';
- $('status').textContent=[ 'encoder: '+(s.service||'?'), 'device: '+(s.state||'?'),
+ const svc=s.service||'?';
+ const enc=svc==='active'?'running':(svc.indexOf('activating')===0?'reconnecting':(svc==='inactive'?'off':svc));
+ $('status').textContent=[ 'encoder: '+enc, 'device: '+(s.state||'?'),
    'volume: '+(typeof s.volume==='number'?s.volume.toFixed(2):'?')+(s.muted?' (muted)':''),
    s.error||''].filter(Boolean).join('\\n');
 }
@@ -208,10 +214,14 @@ class H(BaseHTTPRequestHandler):
             r = run([CASTCTL, "volume", "%.2f" % v], 20)
             return self._json({"ok": r["ok"], "error": r["out"][-200:] if not r["ok"] else None})
         if name == "mute":
-            s = send_status()
-            target = "off" if s.get("muted") else "on"
-            r = run([CASTCTL, "mute", target], 20)
-            return self._json({"ok": r["ok"], "muted": target == "on",
+            state = (q.get("state") or ["toggle"])[0]
+            if state == "toggle":   # legacy: decide from last known status
+                s = send_status()
+                state = "off" if s.get("muted") else "on"
+            if state not in ("on", "off"):
+                return self._json({"ok": False, "error": "state must be on|off"}, 400)
+            r = run([CASTCTL, "mute", state], 20)
+            return self._json({"ok": r["ok"], "muted": state == "on",
                                "error": r["out"][-200:] if not r["ok"] else None})
         self._json({"error": "unknown endpoint"}, 404)
 
