@@ -61,6 +61,22 @@ printf '{"device": "%s", "host": %s, "url": "%s", "ctype": "%s", "tv_name": "%s"
   > /etc/tv-cast-send.json
 sed -i "s|^SEG_UNIT=.*|SEG_UNIT=\"$SEG\"|" /root/castctl
 
+# cast targets (name=host pairs, comma separated; groups get their leader IP)
+CAST_TARGETS="${CAST_TARGETS:-}"
+[ -z "$CAST_TARGETS" ] && CAST_TARGETS="$CAST_DEVICE=${CAST_ADDR:-}"
+printf '{"targets": [' > /etc/tv-cast-targets.json
+FIRST=1
+OLDIFS=$IFS; IFS=','
+for t in $CAST_TARGETS; do
+  name="${t%%=*}"; host="${t#*=}"
+  [ -n "$host" ] || continue
+  [ "$FIRST" -eq 1 ] || printf ',' >> /etc/tv-cast-targets.json
+  printf '{"name": "%s", "host": "%s"}' "$name" "$host" >> /etc/tv-cast-targets.json
+  FIRST=0
+done
+IFS=$OLDIFS
+printf ']}\n' >> /etc/tv-cast-targets.json
+
 echo "==> install everything (units + binaries first, THEN enable services)"
 mkdir -p /srv/tv-cast/hls
 # No login: lock root, like a UI-created Proxmox CT. Access is from the host:

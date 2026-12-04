@@ -32,8 +32,14 @@ case "$1" in
     "$PY" "$SEND" status
     systemctl is-active "$SEG_UNIT"
     ;;
+  targets)
+    exec "$PY" "$SEND" targets
+    ;;
+  select)
+    exec "$PY" "$SEND" select "$2"
+    ;;
   *)
-    echo "usage: castctl {start|stop|status|volume <0-1>|mute on|off}"
+    echo "usage: castctl {start|stop|status|volume <0-1>|mute on|off|targets|select <name>}"
     exit 1
     ;;
 esac

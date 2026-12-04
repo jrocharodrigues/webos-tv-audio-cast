@@ -24,9 +24,23 @@ import sys
 import time
 
 CFG = "/etc/tv-cast-send.json"
+TARGETS = "/etc/tv-cast-targets.json"
 GCBIN = "/usr/local/bin/go-chromecast"
 HOST_CACHE = "/srv/tv-cast/cast-host.cache"
 CACHE_TTL = 900  # 15 min
+
+def load_targets():
+    try:
+        with open(TARGETS) as f:
+            return json.load(f).get("targets", [])
+    except Exception:
+        return []
+
+def save_cfg(cfg):
+    tmp = CFG + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(tmp, CFG)
 
 def load_cfg():
     try:
@@ -94,6 +108,21 @@ def main():
         on = sys.argv[2] == "on"
         run_gc(["mute" if on else "unmute"])
         print(json.dumps({"ok": True, "action": "mute", "muted": on}))
+    elif cmd == "targets":
+        print(json.dumps({"targets": load_targets(), "current": cfg.get("host")}))
+    elif cmd == "select":
+        name = sys.argv[2] if len(sys.argv) > 2 else ""
+        for t in load_targets():
+            if t.get("name") == name:
+                cfg["host"] = t.get("host")
+                cfg["device"] = t.get("name")
+                save_cfg(cfg)
+                save_host(t.get("host"))
+                print(json.dumps({"ok": True, "action": "select", "target": name,
+                                  "host": t.get("host")}))
+                return 0
+        print(json.dumps({"ok": False, "error": "no such target: %r" % name}))
+        return 1
     elif cmd == "status":
         try:
             text = run_gc(["status"])

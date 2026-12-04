@@ -45,6 +45,10 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  <div><span id="badge" class="badge">…</span> <span id="title" class="dim">checking…</span></div>
 </div>
 <div class="card">
+ <label class="dim">Cast target</label><br>
+ <select id="target"><option>…</option></select>
+</div>
+<div class="card">
  <button id="toggle">▶ Cast</button>
  <button id="mute">Mute Chromecast</button>
 </div>
@@ -86,6 +90,22 @@ $('mute').onclick=async()=>{const b=$('mute');busy(b,true);
  const r=await api('mute?state='+target,{method:'POST'});busy(b,false);
  toast(r.ok?(target==='on'?'Chromecast muted':'Chromecast unmuted'):'Mute failed',!r.ok);refresh();};
 let volTimer=null;
+async function loadTargets(){
+ const t=await api('targets');
+ if(!t||!t.targets)return;
+ const sel=$('target');
+ sel.innerHTML='';
+ for(const x of t.targets){
+  const o=document.createElement('option');o.value=x.name;o.textContent=x.name+' ('+(x.host||'?')+')';
+  if(x.host===t.current)o.selected=true;
+  sel.appendChild(o);
+ }
+}
+$('target').onchange=async e=>{
+ toast('Switching to '+e.target.value+'…');
+ const r=await api('select?target='+encodeURIComponent(e.target.value),{method:'POST'});
+ toast(r.ok?('Target: '+e.target.value):('Select failed: '+(r.error||'')),!r.ok);
+ refresh();};
 $('vol').oninput=e=>{$('volVal').textContent=(+e.target.value).toFixed(2);};
 $('vol').onchange=async e=>{const v=e.target.value;
  toast('Setting volume '+v+'…');
@@ -111,7 +131,9 @@ async function refresh(){
    s.error||''].filter(Boolean).join('\\n');
 }
 setInterval(refresh,4000);
+setInterval(loadTargets,15000);
 refresh();
+loadTargets();
 </script></body></html>"""
 
 _cache = {"t": 0, "v": None}
@@ -200,6 +222,28 @@ class H(BaseHTTPRequestHandler):
             data["service"] = run(["systemctl", "is-active", SEG_UNIT], 5)["out"].strip()
             data["age"] = age_of_newest()
             return self._json(data)
+        if name == "targets":
+            r = run(["python3", SEND, "targets"], 10)
+            for line in r["out"].splitlines():
+                line = line.strip()
+                if line.startswith("{"):
+                    try:
+                        return self._json(json.loads(line))
+                    except Exception:
+                        pass
+            return self._json({"targets": [], "current": None})
+        if name == "select":
+            t = (q.get("target") or [""])[0]
+            r = run(["python3", SEND, "select", t], 10)
+            for line in r["out"].splitlines():
+                line = line.strip()
+                if line.startswith("{"):
+                    try:
+                        data = json.loads(line)
+                        return self._json(data, 200 if data.get("ok") else 400)
+                    except Exception:
+                        pass
+            return self._json({"ok": False, "error": "select failed"}, 500)
         if name == "start":
             r = run([CASTCTL, "start"], 40)
             return self._json({"ok": r["ok"], "out": r["out"][-300:], "error": r["out"][-300:] if not r["ok"] else None})

@@ -37,6 +37,7 @@ CAST_DEVICE="${CAST_DEVICE:-}"
 CAST_ADDR="${CAST_ADDR:-}"
 CAST_MODE="${CAST_MODE:-}"
 TV_NAME="${TV_NAME:-}"
+CAST_TARGETS="${CAST_TARGETS:-}"
 RAW="https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main"
 
 RD=$(printf '\033[01;31m'); GN=$(printf '\033[1;32m'); YW=$(printf '\033[1;33m'); CL=$(printf '\033[0m')
@@ -221,7 +222,7 @@ msg "Helper IP: $HELPER_IP"
 msg "Installing ffmpeg/pychromecast/stream-server + services inside the CT..."
 curl -fsSL "$RAW/helper/setup-helper.sh" -o /tmp/tv-cast-setup-helper.sh
 pct push "$CTID" /tmp/tv-cast-setup-helper.sh /root/setup-helper.sh
-pct exec "$CTID" -- env HELPER_IP="$HELPER_IP" CAST_DEVICE="$CAST_DEVICE" CAST_ADDR="$CAST_ADDR" CAST_MODE="$CAST_MODE" TV_NAME="$TV_NAME" bash /root/setup-helper.sh
+pct exec "$CTID" -- env HELPER_IP="$HELPER_IP" CAST_DEVICE="$CAST_DEVICE" CAST_ADDR="$CAST_ADDR" CAST_MODE="$CAST_MODE" TV_NAME="$TV_NAME" CAST_TARGETS="$CAST_TARGETS" bash /root/setup-helper.sh
 
 cat <<DONE
 
