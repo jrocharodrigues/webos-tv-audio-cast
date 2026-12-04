@@ -140,7 +140,7 @@ def send_status():
 
 def age_of_newest():
     r = run(["bash", "-c",
-             "ls -t %s/* 2>/dev/null | head -1 | xargs -r stat -c %Y 2>/dev/null" % HLSDIR], 5)
+             "ls -t %s/* 2>/dev/null | head -1 | xargs -r stat -c %%Y 2>/dev/null" % HLSDIR], 5)
     v = r["out"].strip()
     if v.isdigit():
         return int(time.time()) - int(v) + 4

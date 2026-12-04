@@ -114,7 +114,14 @@ def main():
         mc.block_until_active(timeout=10)
         print(json.dumps({"ok": True, "action": "start", "title": title, "url": cfg["url"]}))
     elif cmd == "stop":
-        mc.stop()
+        try:
+            mc.stop()
+        except Exception:
+            pass
+        try:
+            cast.quit_app()   # hard-stop: kills the receiver session entirely
+        except Exception:
+            pass
         print(json.dumps({"ok": True, "action": "stop"}))
     elif cmd == "volume":
         v = min(1.0, max(0.0, float(sys.argv[2])))

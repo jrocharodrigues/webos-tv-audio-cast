@@ -7,7 +7,7 @@ Wants=network-online.target
 # Encodes the TV's raw PCM push into a growing MP3 served by tv-stream
 # (chunked, no Content-Length). One conversion only: s16le -> mp3.
 # Switch to AAC (adts) or FLAC with one-line changes + matching content type.
-ExecStart=/usr/bin/ffmpeg -hide_banner -loglevel warning -f s16le -ar 48000 -ac 2 -i tcp://0.0.0.0:48000?listen=1 -c:a libmp3lame -b:a 192k -flush_packets 1 -f mp3 -write_xing 0 /srv/tv-cast/hls/live.mp3
+ExecStart=/usr/bin/ffmpeg -y -hide_banner -loglevel warning -f s16le -ar 48000 -ac 2 -i tcp://0.0.0.0:48000?listen=1 -c:a libmp3lame -b:a 192k -flush_packets 1 -f mp3 -write_xing 0 /srv/tv-cast/hls/live.mp3
 
 Restart=always
 RestartSec=2
