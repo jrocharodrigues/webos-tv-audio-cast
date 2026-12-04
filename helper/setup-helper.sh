@@ -88,20 +88,17 @@ else
 fi
 
 # Console autologin: Proxmox UI -> Shell opens a root shell, no login prompt.
-rm -f /etc/systemd/system/container-getty@1.service.d/autologin.conf
-cat > /etc/systemd/system/console-getty.service <<'UNIT'
-[Unit]
-Description=Console Getty (autologin root)
+# (Same drop-in Proxmox itself uses: clear ExecStart, autologin on tty%I.)
+rm -f /etc/systemd/system/console-getty.service
+mkdir -p /etc/systemd/system/container-getty@1.service.d
+cat > /etc/systemd/system/container-getty@1.service.d/override.conf <<'UNIT'
 [Service]
-ExecStart=-/sbin/agetty --autologin root --noclear --keep-baud console 115200,38400,9600 linux
-Restart=always
-[Install]
-WantedBy=multi-user.target
+ExecStart=
+ExecStart=-/sbin/agetty --autologin root --noclear --keep-baud tty%I 115200,38400,9600 $TERM
 UNIT
+systemctl disable console-getty.service 2>/dev/null || true
 systemctl daemon-reload
-systemctl enable console-getty.service 2>/dev/null || true
-systemctl restart console-getty.service 2>/dev/null || true
-systemctl restart container-getty@1.service 2>/dev/null || true
+systemctl restart container-getty@1.service container-getty@2.service 2>/dev/null || true
 systemctl disable icecast2 2>/dev/null || true   # legacy leftovers
 
 # systemd units
