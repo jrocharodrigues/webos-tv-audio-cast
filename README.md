@@ -65,13 +65,14 @@ Run this **on the Proxmox host, as root**:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/install.sh)"
 ```
 
-Run it in an SSH session and it asks, menu-style (whiptail), for: the
-container ID (pre-filled with the cluster's next free ID), storage, bridge,
-static IP vs DHCP (pre-filled with your host's subnet/gateway), and the
-Chromecast device name. Then it downloads the Debian LXC template if needed,
-creates the helper container, and installs and configures everything inside
-it (ffmpeg → HLS, nginx, go-chromecast, web UI, `castctl`). The TV daemon is
-a separate step — see [Install the TV daemon](#4-install-the-tv-daemon) below.
+On a terminal it first asks, community-scripts style: **"Use default
+settings?"** — `Yes` proceeds straight through (DHCP, auto CTID, mp3 mode);
+`No` opens a menu for each setting (pre-filled with the defaults): CTID,
+storage, bridge, DHCP vs static IP (+ gateway), Cast device name, mode,
+TV name, optional fallback IP. Without a TTY it never prompts. It then
+downloads the Debian LXC template if needed, creates the helper container,
+and installs and configures everything inside it. The TV daemon is a
+separate step — see [Install the TV daemon](#4-install-the-tv-daemon) below.
 
 For automation (or no-TTY runs), every prompt can be pre-answered with
 environment variables — a value that is already set skips its prompt:
