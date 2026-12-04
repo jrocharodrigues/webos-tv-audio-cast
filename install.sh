@@ -80,12 +80,14 @@ echo
 # --- Create + start the container -------------------------------------------
 NET="name=eth0,bridge=$BRIDGE,ip=dhcp"
 [ -n "$STATIC_IP" ] && NET="name=eth0,bridge=$BRIDGE,ip=$STATIC_IP,gw=$GATEWAY"
+NS=$(grep -m1 '^nameserver' /etc/resolv.conf 2>/dev/null | awk '{print $2}')
 msg "Creating CT $CTID..."
 pct create "$CTID" "local:vztmpl/$TEMPLATE" \
   --hostname tv-cast \
   --memory "$MEMORY" --cores "$CORES" --swap 512 \
   --rootfs "$STORAGE":4 \
   --net0 "$NET" \
+  ${NS:+--nameserver "$NS"} \
   --onboot 1 --unprivileged 1
 pct start "$CTID"
 
@@ -106,9 +108,10 @@ else
 fi
 msg "Helper IP: $HELPER_IP"
 
-# --- Configure inside (self-downloading installer) ----------------------------
+# --- Configure inside (setup script fetched on the host, pushed into the CT) --
 msg "Installing ffmpeg/nginx/go-chromecast + services inside the CT..."
-pct exec "$CTID" -- bash -c "curl -fsSL '$RAW/helper/setup-helper.sh' -o /root/setup-helper.sh"
+curl -fsSL "$RAW/helper/setup-helper.sh" -o /tmp/tv-cast-setup-helper.sh
+pct push "$CTID" /tmp/tv-cast-setup-helper.sh /root/setup-helper.sh
 pct exec "$CTID" -- env HELPER_IP="$HELPER_IP" CAST_DEVICE="$CAST_DEVICE" bash /root/setup-helper.sh
 
 cat <<DONE
