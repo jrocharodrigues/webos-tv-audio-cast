@@ -4,4 +4,4 @@ __pycache__/
 tvcap-*.wav
 tvcap-*.raw
 tvcap-*.err
-tv-native/go-chromecast-arm
+webos-tv-native/go-chromecast-arm

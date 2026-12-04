@@ -1,6 +1,6 @@
 #!/bin/sh
 # Create the TV->Chromecast helper LXC on Proxmox.
-# Run ON THE PROXMOX HOST:  sh pve-create-lxc.sh
+# Run ON THE PROXMOX HOST:  sh webos-tv-cast-pve.sh
 set -e
 
 CTID=8100                      # pick an unused CTID

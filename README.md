@@ -1,4 +1,4 @@
-# tv-audio-cast — LG webOS TV audio → Chromecast Audio
+# webos-tv-audio-cast — LG webOS TV audio → Chromecast Audio
 
 Stream whatever the TV is playing to a Chromecast Audio (or any Cast/Nest
 speaker), using the ALSA capture tap documented in Glasshouse's research
@@ -13,8 +13,8 @@ Verified working on an LG OLED (firmware 43.x, webOS 25 era) with the
 ```
 ┌───────────── TV (rooted webOS) ─────────────┐        ┌───────────── Helper (Proxmox LXC) ─────────────────────┐        ┌───────────────┐
 │  arecord -D hw:0,10 ──►  busybox nc        │        │  ffmpeg (tcp://:48000, s16le→mp3, growing file)          │        │ Chromecast    │
-│  (taps live mix)       raw PCM over TCP ───┼───────►│  tv-stream.py (chunked endless HTTP :8082)              │        │ Audio         │
-│                                             │        │  tv-send.py (pychromecast: name discovery, metadata) ────┼───────►│ (pulls stream)│
+│  (taps live mix)       raw PCM over TCP ───┼───────►│  webos-tv-cast-stream.py (chunked endless HTTP :8082)              │        │ Audio         │
+│                                             │        │  webos-tv-cast-send.py (pychromecast: name discovery, metadata) ────┼───────►│ (pulls stream)│
 └─────────────────────────────────────────────┘        └──────────────────────────────────────────────────────────┘        └───────────────┘
 ```
 
@@ -40,15 +40,15 @@ WebSocket) can get this to ~1–3 s.
 | File | Where it runs | Role |
 |---|---|---|
 | [install.sh](install.sh) | Proxmox host | **One-command installer** (community-scripts style): LXC + full config |
-| [tv/discover.sh](tv/discover.sh) | TV (SSH) | Finds which ALSA capture device taps the live mix |
-| [tv/70-tv-audio-cast](tv/70-tv-audio-cast) | TV (root, boot daemon) | `arecord → nc` (raw PCM) |
-| [helper/setup-helper.sh](helper/setup-helper.sh) | inside the LXC | Installs ffmpeg, pychromecast, stream server, web UI |
-| [helper/tv-cast-mp3.service](helper/tv-cast-mp3.service) | LXC (systemd) | `ffmpeg tcp://:48000 → mp3` growing file (one conversion) |
-| [helper/tv-stream.py](helper/tv-stream.py) + [tv-stream.service](helper/tv-stream.service) | LXC (systemd) | Chunked endless stream on :8082 |
-| [helper/tv-send.py](helper/tv-send.py) | LXC | go-chromecast sender: load, stop, volume, mute, status |
-| [helper/castctl](helper/castctl) | LXC | `start / stop / status / volume / mute` CLI wrapper |
-| [helper/tv-cast-ui.py](helper/tv-cast-ui.py) + [tv-cast-ui.service](helper/tv-cast-ui.service) | LXC (systemd) | Web UI on :8081 (state, volume, mute, feedback) |
-| [helper/tv-cast-hls.service](helper/tv-cast-hls.service) + [nginx-tv-cast.conf](helper/nginx-tv-cast.conf) | LXC | Optional HLS path for video Cast targets |
+| [webos-tv/webos-tv-discover.sh](webos-tv/webos-tv-discover.sh) | TV (SSH) | Finds which ALSA capture device taps the live mix |
+| [tv/70-webos-tv-audio-cast](tv/70-webos-tv-audio-cast) | TV (root, boot daemon) | `arecord → nc` (raw PCM) |
+| [helper/webos-tv-cast-setup.sh](helper/webos-tv-cast-setup.sh) | inside the LXC | Installs ffmpeg, pychromecast, stream server, web UI |
+| [helper/webos-tv-cast-mp3.service](helper/webos-tv-cast-mp3.service) | LXC (systemd) | `ffmpeg tcp://:48000 → mp3` growing file (one conversion) |
+| [helper/webos-tv-cast-stream.py](helper/webos-tv-cast-stream.py) + [webos-tv-cast-stream.service](helper/webos-tv-cast-stream.service) | LXC (systemd) | Chunked endless stream on :8082 |
+| [helper/webos-tv-cast-send.py](helper/webos-tv-cast-send.py) | LXC | go-chromecast sender: load, stop, volume, mute, status |
+| [helper/webos-tv-castctl](helper/webos-tv-castctl) | LXC | `start / stop / status / volume / mute` CLI wrapper |
+| [helper/webos-tv-cast-ui.py](helper/webos-tv-cast-ui.py) + [webos-tv-cast-ui.service](helper/webos-tv-cast-ui.service) | LXC (systemd) | Web UI on :8081 (state, volume, mute, feedback) |
+| [helper/webos-tv-cast-hls.service](helper/webos-tv-cast-hls.service) + [webos-tv-cast-nginx.conf](helper/webos-tv-cast-nginx.conf) | LXC | Optional HLS path for video Cast targets |
 
 ## Prerequisites
 
@@ -97,7 +97,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/jrocharodrigues/webos-tv
 ```
 
 Then play something on the TV and hit **Cast** in the web UI at
-`http://<helper-ip>:8081`, or run `pct exec 8100 -- castctl start`.
+`http://<helper-ip>:8081`, or run `pct exec 8100 -- webos-tv-castctl start`.
 
 The container has **no login** (root locked, no SSH server), like a container
 created from the Proxmox UI — get a shell from the host with
@@ -110,8 +110,8 @@ the optional discovery step).
 
 ```sh
 ssh root@<proxmox>
-git clone https://github.com/jrocharodrigues/webos-tv-audio-cast.git /root/tv-audio-cast
-cd /root/tv-audio-cast
+git clone https://github.com/jrocharodrigues/webos-tv-audio-cast.git /root/webos-tv-audio-cast
+cd /root/webos-tv-audio-cast
 ```
 
 (No git on the host? `curl -fsSL https://github.com/jrocharodrigues/webos-tv-audio-cast/archive/refs/heads/main.tar.gz | tar xz -C /root` — the folder will be `webos-tv-audio-cast-main`.)
@@ -124,9 +124,9 @@ minutes to confirm *your* model and to check whether `hw:0,11` is the
 hardware AAC tap:
 
 ```sh
-scp /root/tv-audio-cast/tv/discover.sh root@<TV_IP>:/tmp/
+scp /root/webos-tv-audio-cast/webos-tv/webos-tv-discover.sh root@<TV_IP>:/tmp/
 # 1) start something playing (Spotify / TV channel / HDMI source)
-ssh root@<TV_IP> 'sh /tmp/discover.sh 5'
+ssh root@<TV_IP> 'sh /tmp/webos-tv-discover.sh 5'
 # 2) pull the recordings and listen to each:
 scp 'root@<TV_IP>:/tmp/tvcap-*.wav' .
 ```
@@ -145,19 +145,19 @@ we can remux the hardware AAC and skip CPU encoding — nice-to-have, not needed
 ### 3. Build the helper LXC (on the Proxmox host)
 
 ```sh
-cd /root/tv-audio-cast
-# edit CTID / storage / template name in helper/pve-create-lxc.sh if needed
-sh helper/pve-create-lxc.sh
+cd /root/webos-tv-audio-cast
+# edit CTID / storage / template name in helper/webos-tv-cast-pve.sh if needed
+sh helper/webos-tv-cast-pve.sh
 ```
 
 Then push the helper files into the container and run the installer:
 
 ```sh
-for f in helper/setup-helper.sh helper/tv-cast-hls.service helper/nginx-tv-cast.conf \
-         helper/castctl helper/tv-cast-ui.py helper/tv-cast-ui.service; do
+for f in helper/webos-tv-cast-setup.sh helper/webos-tv-cast-hls.service helper/webos-tv-cast-nginx.conf \
+         helper/webos-tv-castctl helper/webos-tv-cast-ui.py helper/webos-tv-cast-ui.service; do
   pct push <CTID> "$f" "/root/$(basename "$f")"
 done
-pct exec <CTID> -- sh /root/setup-helper.sh
+pct exec <CTID> -- sh /root/webos-tv-cast-setup.sh
 ```
 
 Give the LXC a **static IP / DHCP reservation** — the Chromecast fetches the
@@ -165,33 +165,33 @@ HLS URL from it, and the TV pushes PCM to it.
 
 ### 4. Install the TV daemon
 
-Edit `tv/70-tv-audio-cast`: set `HOST` (helper IP). `DEV` already points at
+Edit `tv/70-webos-tv-audio-cast`: set `HOST` (helper IP). `DEV` already points at
 `hw:0,10` — change it only if your discovery said otherwise.
 
 ```sh
-scp /root/tv-audio-cast/tv/70-tv-audio-cast root@<TV_IP>:/var/lib/webosbrew/init.d/70-tv-audio-cast
-ssh root@<TV_IP> 'chmod +x /var/lib/webosbrew/init.d/70-tv-audio-cast'
+scp /root/webos-tv-audio-cast/tv/70-webos-tv-audio-cast root@<TV_IP>:/var/lib/webosbrew/init.d/70-webos-tv-audio-cast
+ssh root@<TV_IP> 'chmod +x /var/lib/webosbrew/init.d/70-webos-tv-audio-cast'
 # start now (also auto-starts at boot):
-ssh root@<TV_IP> '/var/lib/webosbrew/init.d/70-tv-audio-cast &'
+ssh root@<TV_IP> '/var/lib/webosbrew/init.d/70-webos-tv-audio-cast &'
 ```
 
 Sanity-check the pipe from the helper (should show HLS segments growing):
 
 ```sh
-pct exec <CTID> -- ls -la /srv/tv-cast/hls
-pct exec <CTID> -- journalctl -u tv-cast-hls -n 20
+pct exec <CTID> -- ls -la /srv/webos-tv-cast/hls
+pct exec <CTID> -- journalctl -u webos-tv-cast-hls -n 20
 ```
 
 ### 5. Cast
 
-Edit `helper/castctl` (in the LXC: `/usr/local/bin/castctl`) — set `HELPER_IP`
+Edit `helper/webos-tv-castctl` (in the LXC: `/usr/local/bin/webos-tv-castctl`) — set `HELPER_IP`
 and `DEVICE` (the Chromecast's name as shown by `go-chromecast ls`), then:
 
 ```sh
-castctl start     # ffmpeg up + Chromecast loads the HLS stream
-castctl volume 0.4
-castctl status
-castctl stop
+webos-tv-castctl start     # ffmpeg up + Chromecast loads the HLS stream
+webos-tv-castctl volume 0.4
+webos-tv-castctl status
+webos-tv-castctl stop
 ```
 
 **Or use the web UI** — the installer already runs it: open
@@ -211,7 +211,7 @@ ssh root@<TV_IP> "luna-send -f -n 1 luna://com.webos.service.apiadapter/audio/se
 
 (Glasshouse found `com.webos.audio/setMuted` does *not* mute; this apiadapter
 call is the one that really does.)
-`castctl` has a `tv-mute on|off` shortcut if you set `TV_HOST`.
+`webos-tv-castctl` has a `tv-mute on|off` shortcut if you set `TV_HOST`.
 
 ## Chromecast Audio / audio-only Cast devices (default)
 
@@ -219,11 +219,11 @@ Audio-only Cast devices (Chromecast Audio, Nest/Google Home speakers) don't
 decode HLS — they play endless progressive streams, and a plain static file
 stops after a few seconds (fixed Content-Length). The default `CAST_MODE=mp3`
 uses one conversion (`s16le → mp3`) + a tiny chunked stream server
-(`tv-stream.py`), no Icecast involved. Re-run the setup to switch modes:
+(`webos-tv-cast-stream.py`), no Icecast involved. Re-run the setup to switch modes:
 
 ```sh
-pct exec <CTID> -- env CAST_MODE=mp3 HELPER_IP=<helper-ip> CAST_DEVICE="Boom Box" bash /root/setup-helper.sh
-pct exec <CTID> -- castctl start
+pct exec <CTID> -- env CAST_MODE=mp3 HELPER_IP=<helper-ip> CAST_DEVICE="Boom Box" bash /root/webos-tv-cast-setup.sh
+pct exec <CTID> -- webos-tv-castctl start
 ```
 
 `CAST_ADDR=<ip>` pins the device host (required — mDNS discovery doesn't
@@ -233,15 +233,15 @@ status.
 
 ## Tuning & troubleshooting
 
-- **Latency down**: in the LXC, edit `/etc/systemd/system/tv-cast-hls.service`:
+- **Latency down**: in the LXC, edit `/etc/systemd/system/webos-tv-cast-hls.service`:
   `-hls_time 1 -hls_list_size 3` (~4–6 s), then
-  `systemctl daemon-reload && systemctl restart tv-cast-hls`. Chromecast needs
+  `systemctl daemon-reload && systemctl restart webos-tv-cast-hls`. Chromecast needs
   a couple of segments before it starts; too few = stalls. 2 s / 4 segments is
   the safe starting point if it stutters.
 - **eARC check**: with sound routed to your soundbar, record 3 s
   (`arecord -D hw:0,10 -f S16_LE -c 2 -r 48000 -t wav -d 3 /tmp/eartest.wav`)
   and listen — should carry the mix regardless of output routing.
-- **Wrong tap / silence**: re-run `tv/discover.sh`; device numbers differ per SoC.
+- **Wrong tap / silence**: re-run `webos-tv/webos-tv-discover.sh`; device numbers differ per SoC.
 - **Chromecast not found**: `go-chromecast ls` on the helper. mDNS must cross
   your VLANs — if not, use `go-chromecast -a <ip> -p 8009` and give the
   Chromecast a static IP.

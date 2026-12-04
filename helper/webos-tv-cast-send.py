@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""tv-send — Cast sender. Single tool: go-chromecast.
+"""webos-tv-cast-send — Cast sender. Single tool: go-chromecast.
 
 Fully name-based: the Cast device is addressed by its friendly name
 ("Boom Box", "Home group", ...) and resolved via mDNS by go-chromecast
 itself (verified working inside the helper LXC). The optional "host" in
 the config is only a fallback when discovery fails.
 
-Config: /etc/tv-cast-send.json
+Config: /etc/webos-tv-cast-send.json
   {"device": "Boom Box", "host": null, "url": "http://192.168.1.113:8082/live.mp3",
    "ctype": "audio/mpeg", "tv_name": "OLED42C34LA"}
 
 Commands:
-  tv-send targets           auto-discovered device/group list + current
-  tv-send select <name>     switch the active target by friendly name
-  tv-send start / stop / volume <0-1> / mute on|off / status
+  webos-tv-cast-send targets           auto-discovered device/group list + current
+  webos-tv-cast-send select <name>     switch the active target by friendly name
+  webos-tv-cast-send start / stop / volume <0-1> / mute on|off / status
 """
 import json
 import os
@@ -22,10 +22,10 @@ import subprocess
 import sys
 import time
 
-CFG = "/etc/tv-cast-send.json"
-TARGETS = "/etc/tv-cast-targets.json"
+CFG = "/etc/webos-tv-cast-send.json"
+TARGETS = "/etc/webos-tv-cast-targets.json"
 GCBIN = "/usr/local/bin/go-chromecast"
-HOST_CACHE = "/srv/tv-cast/cast-host.cache"
+HOST_CACHE = "/srv/webos-tv-cast/cast-host.cache"
 CACHE_TTL = 900  # 15 min
 
 def load_cfg():
@@ -90,7 +90,7 @@ def discovered_targets(timeout=8):
 
 def main():
     if len(sys.argv) < 2:
-        print("usage: tv-send {targets|select <name>|start|stop|volume <0-1>|mute on|off|status}")
+        print("usage: webos-tv-cast-send {targets|select <name>|start|stop|volume <0-1>|mute on|off|status}")
         return 1
     cmd = sys.argv[1]
     cfg = load_cfg()

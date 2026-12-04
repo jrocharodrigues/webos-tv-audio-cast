@@ -222,19 +222,19 @@ msg "Helper IP: $HELPER_IP"
 
 # --- Configure inside (setup script fetched on the host, pushed into the CT) ------
 msg "Installing ffmpeg/pychromecast/stream-server + services inside the CT..."
-curl -fsSL "$RAW/helper/setup-helper.sh" -o /tmp/tv-cast-setup-helper.sh
-pct push "$CTID" /tmp/tv-cast-setup-helper.sh /root/setup-helper.sh
-pct exec "$CTID" -- env HELPER_IP="$HELPER_IP" CAST_DEVICE="$CAST_DEVICE" CAST_ADDR="$CAST_ADDR" CAST_MODE="$CAST_MODE" TV_NAME="$TV_NAME" CAST_TARGETS="$CAST_TARGETS" ROOT_PASSWORD="$ROOT_PASSWORD" bash /root/setup-helper.sh
+curl -fsSL "$RAW/helper/webos-tv-cast-setup.sh" -o /tmp/webos-tv-cast-setup.sh
+pct push "$CTID" /tmp/webos-tv-cast-setup.sh /root/webos-tv-cast-setup.sh
+pct exec "$CTID" -- env HELPER_IP="$HELPER_IP" CAST_DEVICE="$CAST_DEVICE" CAST_ADDR="$CAST_ADDR" CAST_MODE="$CAST_MODE" TV_NAME="$TV_NAME" CAST_TARGETS="$CAST_TARGETS" ROOT_PASSWORD="$ROOT_PASSWORD" bash /root/webos-tv-cast-setup.sh
 
 cat <<DONE
 
 ${GN}✔ Done.${CL}
   Web UI:     http://$HELPER_IP:8081          (Cast / Stop / volume / mute)
   Stream URL: http://$HELPER_IP:8082/live.mp3
-  Control:    pct exec $CTID -- castctl start | stop | status | volume 0.4 | mute on|off
-  Logs:       pct exec $CTID -- journalctl -u tv-cast-mp3 -n 20
+  Control:    pct exec $CTID -- webos-tv-castctl start | stop | status | volume 0.4 | mute on|off
+  Logs:       pct exec $CTID -- journalctl -u webos-tv-cast-mp3 -n 20
 
 TV side (separate step — see README "Install the TV daemon"):
-  set HOST=$HELPER_IP in tv/70-tv-audio-cast, then:
-  scp tv/70-tv-audio-cast root@<TV_IP>:/var/lib/webosbrew/init.d/70-tv-audio-cast
+  set HOST=$HELPER_IP in tv/70-webos-tv-audio-cast, then:
+  scp tv/70-webos-tv-audio-cast root@<TV_IP>:/var/lib/webosbrew/init.d/70-webos-tv-audio-cast
 DONE

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tv-native — the whole helper in one process, running ON the rooted webOS TV.
+"""webos-tv-native — the whole helper in one process, running ON the rooted webOS TV.
 
 - spawns arecord (hw:0,10) and broadcasts PCM to connected clients
 - serves the endless streaming-WAV at /live.wav (chunked, 0xFFFFFFFF sizes)
@@ -7,7 +7,7 @@
 - /api/* endpoints (status/start/stop/volume/mute/targets/select) call
   go-chromecast (ARM build) by device NAME — no IPs anywhere.
 
-Config: /home/root/tv-cast/tv-cast-send.json
+Config: /home/root/webos-tv-cast/webos-tv-cast-send.json
   {"device": "Boom Box", "tv_name": "OLED42C34LA", "host_ip": null}
 
 No ffmpeg, no systemd, no LXC. stdlib only.
@@ -23,8 +23,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-DIR = "/home/root/tv-cast"
-CFG = DIR + "/tv-cast-send.json"
+DIR = "/home/root/webos-tv-cast"
+CFG = DIR + "/webos-tv-cast-send.json"
 GCBIN = DIR + "/bin/go-chromecast"
 DEV = os.environ.get("TV_DEV", "hw:0,10")
 PORT = 8081
@@ -425,6 +425,6 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     os.makedirs(DIR, exist_ok=True)
     threading.Thread(target=capture_loop, daemon=True).start()
-    print("tv-native: arecord %s -> :%d/live.wav, UI on /, sender %s"
+    print("webos-tv-native: arecord %s -> :%d/live.wav, UI on /, sender %s"
           % (DEV, PORT, GCBIN))
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

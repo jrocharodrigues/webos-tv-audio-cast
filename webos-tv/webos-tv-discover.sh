@@ -1,7 +1,7 @@
 #!/bin/sh
 # tv-discover — find which ALSA capture device taps the live TV mix.
 #
-# Run ON THE TV (busybox ash):   sh tv-discover.sh [seconds]
+# Run ON THE TV (busybox ash):   sh tv-webos-tv-discover.sh [seconds]
 #  1. Start something playing first (Spotify / TV channel / HDMI source).
 #  2. It records from EVERY capture device it can find.
 #  3. Pull the WAVs to your laptop and listen:
@@ -69,4 +69,4 @@ done
 
 echo "== done ==" | tee -a "$LOG"
 echo "Pull the files: scp 'root@<TV_IP>:$OUT/tvcap-*.wav $OUT/tvcap-aac.raw' ."
-echo "Set the winner's device number as DEV in /var/lib/webosbrew/init.d/70-tv-audio-cast"
+echo "Set the winner's device number as DEV in /var/lib/webosbrew/init.d/70-webos-tv-audio-cast"

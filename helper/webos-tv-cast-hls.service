@@ -12,7 +12,7 @@ Wants=network-online.target
 # Tuning: lower -hls_time / -hls_list_size = lower latency but more risk of
 # stutter on the Chromecast. 1s/3 is aggressive, 2s/4 is the safe default.
 # NOTE: '%' must be doubled (%%06d) — systemd treats single % as a specifier.
-ExecStart=/usr/bin/ffmpeg -hide_banner -loglevel warning -f s16le -ar 48000 -ac 2 -i tcp://0.0.0.0:48000?listen=1 -c:a aac -b:a 160k -bsf:a aac_adtstoasc -flush_packets 1 -f hls -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4 -hls_time 2 -hls_list_size 4 -hls_flags delete_segments -hls_segment_filename /srv/tv-cast/hls/seg%%06d.m4s /srv/tv-cast/hls/tv.m3u8
+ExecStart=/usr/bin/ffmpeg -hide_banner -loglevel warning -f s16le -ar 48000 -ac 2 -i tcp://0.0.0.0:48000?listen=1 -c:a aac -b:a 160k -bsf:a aac_adtstoasc -flush_packets 1 -f hls -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4 -hls_time 2 -hls_list_size 4 -hls_flags delete_segments -hls_segment_filename /srv/webos-tv-cast/hls/seg%%06d.m4s /srv/webos-tv-cast/hls/tv.m3u8
 
 Restart=always
 RestartSec=2

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""tv-stream — serve the growing encoded audio as an endless chunked stream.
+"""webos-tv-cast-stream — serve the growing encoded audio as an endless chunked stream.
 
-Replaces Icecast: the segmenter writes /srv/tv-cast/hls/live.mp3 (growing
+Replaces Icecast: the segmenter writes /srv/webos-tv-cast/hls/live.mp3 (growing
 file); this server tails it and streams with Transfer-Encoding: chunked and
 NO Content-Length, which is what audio-only Cast devices need (a fixed
 Content-Length is why the file stopped after a few seconds).
 
 Also listens on :8083 for one-line "now playing" pushes from the TV daemon
-(appId per line) and keeps the state in /srv/tv-cast/now.json.
+(appId per line) and keeps the state in /srv/webos-tv-cast/now.json.
 
 Endpoints:
   :8082/live.mp3   the endless audio stream
@@ -20,9 +20,9 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-STREAM_FILE = "/srv/tv-cast/hls/live.mp3"
+STREAM_FILE = "/srv/webos-tv-cast/hls/live.mp3"
 CTYPE = "audio/mpeg"
-STATE_FILE = "/srv/tv-cast/now.json"
+STATE_FILE = "/srv/webos-tv-cast/now.json"
 STREAM_PORT = 8082
 META_PORT = 8083
 
@@ -163,5 +163,5 @@ def meta_listener():
 if __name__ == "__main__":
     os.makedirs(os.path.dirname(STREAM_FILE), exist_ok=True)
     threading.Thread(target=meta_listener, daemon=True).start()
-    print("tv-stream: serving %s on :%d, metadata on :%d" % (STREAM_FILE, STREAM_PORT, META_PORT))
+    print("webos-tv-cast-stream: serving %s on :%d, metadata on :%d" % (STREAM_FILE, STREAM_PORT, META_PORT))
     ThreadingHTTPServer(("0.0.0.0", STREAM_PORT), H).serve_forever()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""tv-cast-ui — web UI for the TV → Chromecast helper.
+"""webos-tv-cast-ui — web UI for the TV → Chromecast helper.
 
-Run on the helper LXC: /usr/local/bin/tv-cast-ui.py (systemd: tv-cast-ui.service)
+Run on the helper LXC: /usr/local/bin/webos-tv-cast-ui.py (systemd: webos-tv-cast-ui.service)
 Open http://<helper-ip>:8081 in a browser. LAN-only, no auth.
 """
 import json
@@ -12,10 +12,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 PORT = 8081
-CASTCTL = "/usr/local/bin/castctl"
-SEND = "/usr/local/bin/tv-send.py"
-SEG_UNIT = "tv-cast-mp3"
-HLSDIR = "/srv/tv-cast/hls"
+CASTCTL = "/usr/local/bin/webos-tv-castctl"
+SEND = "/usr/local/bin/webos-tv-cast-send.py"
+SEG_UNIT = "webos-tv-cast-mp3"
+HLSDIR = "/srv/webos-tv-cast/hls"
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -260,7 +260,7 @@ class H(BaseHTTPRequestHandler):
         if name == "status":
             data = dict(send_status())
             data["service"] = run(["systemctl", "is-active",
-                                   "tv-cast-wav", "tv-cast-mp3", "tv-cast-hls"], 5)["out"].strip()
+                                   "webos-tv-cast-wav", "webos-tv-cast-mp3", "webos-tv-cast-hls"], 5)["out"].strip()
             data["age"] = age_of_newest()
             return self._json(data)
         if name == "targets":

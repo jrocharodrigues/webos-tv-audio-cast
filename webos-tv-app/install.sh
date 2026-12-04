@@ -4,7 +4,7 @@
 set -e
 
 TV="${1:?usage: sh install.sh <TV_IP>}"
-APPID=com.github.jrocharodrigues.tvcast
+APPID=com.github.jrocharodrigues.webostvcast
 VERSION=1.0.0
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 WORK="$ROOT/.build"
