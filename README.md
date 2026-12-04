@@ -89,6 +89,10 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/jrocharodrigues/webos-tv
 Then play something on the TV and hit **Cast** in the web UI at
 `http://<helper-ip>:8081`, or run `pct exec 8100 -- castctl start`.
 
+The container has **no login** (root locked, no SSH server), like a container
+created from the Proxmox UI — get a shell from the host with
+`pct enter <CTID>` or run commands with `pct exec <CTID> -- <cmd>`.
+
 Everything below is the manual, step-by-step equivalent of that script (plus
 the optional discovery step).
 

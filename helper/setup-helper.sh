@@ -43,6 +43,9 @@ fi
 
 echo "==> hls dir + services"
 mkdir -p /srv/tv-cast/hls
+# No login: lock root, like a UI-created Proxmox CT. Access is from the host:
+#   pct enter <CTID>  /  pct exec <CTID> -- <cmd>
+passwd -l root >/dev/null 2>&1 || true
 install -m 0644 /root/tv-cast-hls.service /etc/systemd/system/tv-cast-hls.service
 install -m 0644 /root/nginx-tv-cast.conf /etc/nginx/sites-available/tv-cast
 ln -sf ../sites-available/tv-cast /etc/nginx/sites-enabled/tv-cast
