@@ -28,10 +28,14 @@ fetch() { # fetch <repo-relative path> <dest>
 
 echo "==> packages"
 apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nginx curl ca-certificates python3 python3-pip
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nginx curl ca-certificates python3 python3-pip python3-pychromecast
 
-echo "==> pychromecast (sender library: name discovery, volume, mute, metadata)"
-pip3 install -q --break-system-packages pychromecast || pip3 install -q pychromecast
+echo "==> pychromecast check (apt package above; pip only as fallback)"
+python3 -c "import pychromecast; print('    pychromecast ok')" 2>/dev/null || {
+  echo "    apt package unusable — trying pip"
+  pip3 install -q --break-system-packages pychromecast || pip3 install -q pychromecast
+}
+python3 -c "import pychromecast" || { echo "ERROR: pychromecast is not importable"; exit 1; }
 
 echo "==> project files"
 fetch helper/tv-cast-hls.service   tv-cast-hls.service
@@ -97,4 +101,5 @@ echo "==> done"
 echo "    Web UI:    http://$(hostname -I | awk '{print $1}'):8081"
 echo "    Stream:    $URL"
 echo "    castctl:   start | stop | status | volume 0.4 | mute on|off"
+[ -x /usr/local/bin/castctl ] || { echo "ERROR: castctl missing after install"; exit 1; }
 systemctl is-active tv-stream "$SEG" tv-cast-ui nginx || true
