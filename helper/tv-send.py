@@ -113,11 +113,13 @@ def main():
 
     if cmd == "start":
         title = tv_name(cfg)
+        # title= only: a metadata={} dict left the receiver session empty on
+        # Chromecast Audio (load accepted, nothing loaded). The title alone
+        # still shows the TV name on the device.
         mc.play_media(
             cfg["url"],
             cfg.get("ctype", "audio/mpeg"),
             title=title,
-            metadata={"metadataType": 3, "title": title},
         )
         mc.block_until_active(timeout=10)
         print(json.dumps({"ok": True, "action": "start", "title": title, "url": cfg["url"]}))
