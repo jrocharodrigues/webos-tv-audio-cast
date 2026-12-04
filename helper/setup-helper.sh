@@ -88,18 +88,20 @@ else
 fi
 
 # Console autologin: Proxmox UI -> Shell opens a root shell, no login prompt.
-if [ -f /etc/systemd/system/console-getty.service ]; then
-  sed -i 's|--noclear --keep-baud|--noclear --keep-baud --autologin root|' \
-    /etc/systemd/system/console-getty.service
-  systemctl daemon-reload
-  systemctl restart console-getty.service 2>/dev/null || true
-else
-  mkdir -p /etc/systemd/system/container-getty@1.service.d
-  printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin root --noclear console linux\n' \
-    > /etc/systemd/system/container-getty@1.service.d/autologin.conf
-  systemctl daemon-reload
-  systemctl restart container-getty@1.service 2>/dev/null || true
-fi
+rm -f /etc/systemd/system/container-getty@1.service.d/autologin.conf
+cat > /etc/systemd/system/console-getty.service <<'UNIT'
+[Unit]
+Description=Console Getty (autologin root)
+[Service]
+ExecStart=-/sbin/agetty --autologin root --noclear --keep-baud console 115200,38400,9600 linux
+Restart=always
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable console-getty.service 2>/dev/null || true
+systemctl restart console-getty.service 2>/dev/null || true
+systemctl restart container-getty@1.service 2>/dev/null || true
 systemctl disable icecast2 2>/dev/null || true   # legacy leftovers
 
 # systemd units
