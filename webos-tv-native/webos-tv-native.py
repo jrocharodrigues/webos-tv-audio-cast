@@ -184,17 +184,10 @@ def gc_select(name):
     os.replace(tmp, CFG)
     return {"ok": True, "action": "select", "target": name}
 
-# --- TV power state: auto-stop (always) + auto-start (optional) -----------------
-def tv_power_state():
-    try:
-        out = subprocess.run(["luna-send", "-n", "1", "-f",
-                              "luna://com.webos.service.tvpower/power/getPowerState"],
-                             capture_output=True, text=True, timeout=10)
-        m = re.search(r'"state"\s*:\s*"([^"]+)"', out.stdout or "")
-        return m.group(1) if m else None
-    except Exception:
-        return None
-
+# --- TV power state: event-driven (persistent luna subscription) -----------------
+# No polling: one long-lived luna-send subscription pushes power-change events;
+# we react the moment the TV leaves Active (auto-stop) and on wake (auto-start
+# when enabled).
 def cast_start():
     cfg = load_cfg()
     if not cfg.get("device"):
@@ -206,28 +199,40 @@ def cast_start():
     except Exception as e:
         print("power: auto-start failed:", e)
 
-def power_loop():
-    # Auto-stop is always on: when the TV leaves Active, stop the cast.
-    # Auto-start only when config "auto_start" is true.
+def power_watch():
     was_active = True
+    cmd = ["luna-send", "-i",
+           "luna://com.webos.service.tvpower/power/getPowerState",
+           '{"subscribe":true}']
     while True:
-        state = tv_power_state()
-        if state is not None and state != "Active":
-            if was_active:
-                print("power: TV left Active (%s) — stopping cast" % state)
-                try:
-                    run_gc(["stop"], device=load_cfg().get("device") or None)
-                except Exception as e:
-                    print("power: stop failed:", e)
-                was_active = False
-        elif state == "Active":
-            if not was_active:
-                print("power: TV Active again")
-                if load_cfg().get("auto_start"):
-                    time.sleep(5)
-                    cast_start()
-                was_active = True
-        time.sleep(5)
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                m = re.search(r'"state"\s*:\s*"([^"]+)"', line)
+                state = m.group(1) if m else None
+                m = re.search(r'"onOff"\s*:\s*"([^"]+)"', line)
+                onoff = m.group(1) if m else None
+                off = (state is not None and state != "Active") or onoff == "off"
+                if off and was_active:
+                    print("power: TV leaving Active — stopping cast")
+                    try:
+                        run_gc(["stop"], device=load_cfg().get("device") or None)
+                    except Exception as e:
+                        print("power: stop failed:", e)
+                    was_active = False
+                elif not off and not was_active and state == "Active":
+                    print("power: TV Active again")
+                    if load_cfg().get("auto_start"):
+                        time.sleep(5)
+                        cast_start()
+                    was_active = True
+        except Exception as e:
+            print("power: subscription error:", e)
+        time.sleep(5)   # reconnect delay if the subscription drops
 
 # --- web UI page (same as the container version) ------------------------------
 PAGE = """<!doctype html><html><head><meta charset="utf-8">
@@ -491,7 +496,7 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     os.makedirs(DIR, exist_ok=True)
     threading.Thread(target=capture_loop, daemon=True).start()
-    threading.Thread(target=power_loop, daemon=True).start()
+    threading.Thread(target=power_watch, daemon=True).start()
     print("webos-tv-native: arecord %s -> :%d/live.wav, UI on /, sender %s"
           % (DEV, PORT, GCBIN))
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
