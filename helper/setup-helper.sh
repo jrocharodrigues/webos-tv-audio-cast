@@ -82,6 +82,7 @@ fi
 install -m 0755 /root/castctl /usr/local/bin/castctl
 install -m 0755 /root/tv-send.py /usr/local/bin/tv-send.py
 install -m 0755 /root/tv-stream.py /usr/local/bin/tv-stream.py
+install -m 0755 /root/tv-cast-ui.py /usr/local/bin/tv-cast-ui.py
 install -m 0644 /root/tv-cast-ui.service /etc/systemd/system/tv-cast-ui.service
 systemctl daemon-reload
 systemctl enable --now tv-cast-ui
