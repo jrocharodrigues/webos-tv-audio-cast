@@ -39,8 +39,29 @@ def load_cfg():
     except Exception:
         return {}
 
+_tv_name_cache = [None, 0]
+
 def tv_name():
-    return load_cfg().get("tv_name") or "LG TV"
+    name = load_cfg().get("tv_name")
+    if name:
+        return name
+    # auto-detect: the TV knows its own model name
+    now = time.time()
+    if _tv_name_cache[0] and now - _tv_name_cache[1] < 3600:
+        return _tv_name_cache[0]
+    try:
+        out = subprocess.run(["luna-send", "-n", "1", "-f",
+                              "luna://com.webos.service.tv.systemproperty/getSystemInfo",
+                              '{"keys":["modelName"]}'],
+                             capture_output=True, text=True, timeout=10)
+        m = re.search(r'"modelName"\s*:\s*"([^"]+)"', out.stdout or "")
+        if m:
+            _tv_name_cache[0] = m.group(1)
+            _tv_name_cache[1] = now
+            return _tv_name_cache[0]
+    except Exception:
+        pass
+    return "LG TV"
 
 def host_ip():
     cfg = load_cfg().get("host_ip")

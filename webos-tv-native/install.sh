@@ -1,12 +1,22 @@
 #!/bin/sh
 # Install webos-tv-native on the rooted webOS TV (run on your Mac).
-# Usage: sh install.sh <TV_IP> [device_name] [tv_name] [auto_start=on|off]
+# Usage: sh install.sh <TV_IP> [--device NAME] [--name TV_NAME] [--auto-start]
 set -e
 
-TV="${1:?usage: sh install.sh <TV_IP> [device_name] [tv_name] [auto_start=on|off]}"
-DEVICE="${2:-}"
-TVNAME="${3:-OLED42C34LA}"
-AUTOSTART="${4:-off}"
+TV=""
+DEVICE=""
+TVNAME=""
+AUTOSTART=off
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --device) DEVICE="$2"; shift 2 ;;
+    --name) TVNAME="$2"; shift 2 ;;
+    --auto-start) AUTOSTART=on; shift ;;
+    --*) echo "unknown option $1"; exit 1 ;;
+    *) [ -z "$TV" ] && TV="$1" || { echo "extra argument $1"; exit 1; }; shift ;;
+  esac
+done
+[ -n "$TV" ] || { echo "usage: sh install.sh <TV_IP> [--device NAME] [--name TV_NAME] [--auto-start]"; exit 1; }
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 if [ ! -f "$ROOT/go-chromecast-arm" ]; then
@@ -22,8 +32,14 @@ scp "$ROOT/go-chromecast-arm" "root@$TV:/home/root/webos-tv-cast/bin/go-chromeca
 ssh "root@$TV" "chmod 0755 /home/root/webos-tv-cast/bin/go-chromecast"
 AUTOSTART_BOOL=false
 [ "$AUTOSTART" = "on" ] && AUTOSTART_BOOL=true
-printf '{"device": "%s", "tv_name": "%s", "host_ip": null, "auto_start": %s}\n' \
-  "$DEVICE" "$TVNAME" "$AUTOSTART_BOOL" \
+if [ -n "$TVNAME" ]; then
+  TVNAME_JSON="\"$TVNAME\""
+else
+  TVNAME_JSON=null   # auto-detected on the TV (its own model name)
+fi
+printf '{"device": %s, "tv_name": %s, "host_ip": null, "auto_start": %s}\n' \
+  "$( [ -n "$DEVICE" ] && printf '"%s"' "$DEVICE" || printf 'null' )" \
+  "$TVNAME_JSON" "$AUTOSTART_BOOL" \
   | ssh "root@$TV" "cat > /home/root/webos-tv-cast/webos-tv-cast-send.json"
 
 # kill the container-era daemon (it pushes PCM to the old helper) — we capture locally now
