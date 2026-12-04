@@ -26,6 +26,13 @@ STATE_FILE = "/srv/tv-cast/now.json"
 STREAM_PORT = 8082
 META_PORT = 8083
 
+MIME = {
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".aac": "audio/aac",
+    ".flac": "audio/flac",
+}
+
 APP_NAMES = {
     "com.webos.app.livetv": "Live TV",
     "com.webos.app.hdmi1": "HDMI 1",
@@ -70,10 +77,19 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _stream_path(self):
+        # /live.mp3, /live.wav, /live.flac ... -> file + content type
+        base = self.path.split("?")[0]
+        ext = os.path.splitext(base)[1] or ".mp3"
+        if ext not in MIME:
+            return None, None
+        return os.path.join(os.path.dirname(STREAM_FILE), "live" + ext), MIME[ext]
+
     def do_HEAD(self):
-        if self.path.startswith("/live"):
+        path, ctype = self._stream_path()
+        if path:
             self.send_response(200)
-            self.send_header("Content-Type", CTYPE)
+            self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
         else:
@@ -81,11 +97,12 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_GET(self):
-        if self.path.startswith("/live"):
+        path, ctype = self._stream_path()
+        if path:
             # endless chunked stream of the growing file; restart cleanly
             # when the file is truncated by a segmenter restart.
             self.send_response(200)
-            self.send_header("Content-Type", CTYPE)
+            self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             self.end_headers()
@@ -93,13 +110,13 @@ class H(BaseHTTPRequestHandler):
             try:
                 while True:
                     try:
-                        size = os.path.getsize(STREAM_FILE)
+                        size = os.path.getsize(path)
                     except OSError:
                         size = 0
                     if size < pos:
                         pos = 0
                     if size > pos:
-                        with open(STREAM_FILE, "rb") as f:
+                        with open(path, "rb") as f:
                             f.seek(pos)
                             while pos < size:
                                 data = f.read(min(65536, size - pos))

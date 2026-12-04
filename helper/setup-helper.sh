@@ -42,6 +42,7 @@ rm -f gc.tar.gz go-chromecast
 echo "==> project files"
 fetch helper/tv-cast-hls.service   tv-cast-hls.service
 fetch helper/tv-cast-mp3.service   tv-cast-mp3.service
+fetch helper/tv-cast-wav.service   tv-cast-wav.service
 fetch helper/tv-stream.service     tv-stream.service
 fetch helper/nginx-tv-cast.conf    nginx-tv-cast.conf
 fetch helper/castctl               castctl
@@ -51,11 +52,15 @@ fetch helper/tv-cast-ui.py         tv-cast-ui.py
 fetch helper/tv-cast-ui.service    tv-cast-ui.service
 
 echo "==> sender config"
-if [ "$CAST_MODE" = "hls" ]; then
-  URL="http://$HELPER_IP:8080/tv.m3u8"; CT="application/x-mpegURL"; SEG="tv-cast-hls"
-else
-  URL="http://$HELPER_IP:8082/live.mp3"; CT="audio/mpeg"; SEG="tv-cast-mp3"
-fi
+case "$CAST_MODE" in
+  hls)
+    URL="http://$HELPER_IP:8080/tv.m3u8"; CT="application/x-mpegURL"; SEG="tv-cast-hls" ;;
+  wav)
+    URL="http://$HELPER_IP:8082/live.wav"; CT="audio/wav"; SEG="tv-cast-wav" ;;
+  *)
+    CAST_MODE=mp3
+    URL="http://$HELPER_IP:8082/live.mp3"; CT="audio/mpeg"; SEG="tv-cast-mp3" ;;
+esac
 printf '{"device": "%s", "host": %s, "url": "%s", "ctype": "%s", "tv_name": "%s"}\n' \
   "$CAST_DEVICE" "$( [ -n "$CAST_ADDR" ] && printf '"%s"' "$CAST_ADDR" || printf 'null' )" "$URL" "$CT" "$TV_NAME" \
   > /etc/tv-cast-send.json
@@ -104,6 +109,7 @@ systemctl disable icecast2 2>/dev/null || true   # legacy leftovers
 # systemd units
 install -m 0644 /root/tv-cast-hls.service /etc/systemd/system/tv-cast-hls.service
 install -m 0644 /root/tv-cast-mp3.service /etc/systemd/system/tv-cast-mp3.service
+install -m 0644 /root/tv-cast-wav.service /etc/systemd/system/tv-cast-wav.service
 install -m 0644 /root/tv-stream.service /etc/systemd/system/tv-stream.service
 install -m 0644 /root/tv-cast-ui.service /etc/systemd/system/tv-cast-ui.service
 
@@ -125,13 +131,17 @@ systemctl reload nginx
 systemctl daemon-reload
 
 echo "==> enable services"
-if [ "$CAST_MODE" = "hls" ]; then
-  systemctl disable --now tv-cast-mp3 tv-stream 2>/dev/null || true
-  systemctl enable --now tv-cast-hls
-else
-  systemctl disable --now tv-cast-hls 2>/dev/null || true
-  systemctl enable --now tv-stream tv-cast-mp3
-fi
+case "$CAST_MODE" in
+  hls)
+    systemctl disable --now tv-cast-mp3 tv-cast-wav tv-stream 2>/dev/null || true
+    systemctl enable --now tv-cast-hls ;;
+  wav)
+    systemctl disable --now tv-cast-hls tv-cast-mp3 2>/dev/null || true
+    systemctl enable --now tv-stream tv-cast-wav ;;
+  *)
+    systemctl disable --now tv-cast-hls tv-cast-wav 2>/dev/null || true
+    systemctl enable --now tv-stream tv-cast-mp3 ;;
+esac
 systemctl enable --now tv-cast-ui
 
 echo "==> done"

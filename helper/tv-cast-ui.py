@@ -159,8 +159,8 @@ async function refresh(){
  $('nowSub').textContent=s.state==='idle'?'Nothing playing':'Streaming TV audio to '+((s.title&&s.title)||'the device');
  $('mute').textContent=s.muted?'Unmute':'Mute';
  if(typeof s.volume==='number'&&!isNaN(s.volume)&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=s.volume.toFixed(2);}
- const svc=s.service||'?';
- const enc=svc==='active'?'encoder: running':(svc.indexOf('activating')===0?'encoder: reconnecting':(svc==='inactive'?'encoder: off':'encoder: '+svc));
+ const svc=s.service||'';
+ const enc=svc.indexOf('active')>=0?'encoder: running':(svc.indexOf('activating')>=0?'encoder: reconnecting':'encoder: off');
  $('encChip').textContent=enc;
  $('latChip').textContent=s.age!=null?('~'+s.age+'s behind live'):'';
 }
@@ -256,7 +256,8 @@ class H(BaseHTTPRequestHandler):
         name = urlparse(self.path).path[len("/api/"):]
         if name == "status":
             data = dict(send_status())
-            data["service"] = run(["systemctl", "is-active", SEG_UNIT], 5)["out"].strip()
+            data["service"] = run(["systemctl", "is-active",
+                                   "tv-cast-wav", "tv-cast-mp3", "tv-cast-hls"], 5)["out"].strip()
             data["age"] = age_of_newest()
             return self._json(data)
         if name == "targets":

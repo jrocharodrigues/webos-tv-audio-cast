@@ -1,0 +1,19 @@
+[Unit]
+Description=TV audio -> WAV streamer (raw PCM TCP in, growing WAV out)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Zero conversion: s16le passthrough into a growing streaming-WAV file
+# (header sizes written as 0xFFFFFFFF while live; tv-stream serves it chunked).
+ExecStart=/usr/bin/ffmpeg -y -hide_banner -loglevel warning -f s16le -ar 48000 -ac 2 -i tcp://0.0.0.0:48000?listen=1 -c:a pcm_s16le -f wav /srv/tv-cast/hls/live.wav
+
+# SIGINT makes ffmpeg quit gracefully (exit 0) instead of failing on SIGTERM.
+KillSignal=SIGINT
+TimeoutStopSec=5
+
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
