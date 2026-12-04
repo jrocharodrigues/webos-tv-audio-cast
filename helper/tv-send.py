@@ -89,6 +89,7 @@ def get_cast(cfg, refresh=False):
     # 3. pinned host / stale cache as resilience fallback
     host = cfg.get("host") or cached_host()
     if host:
+        save_host(host)   # remember it so volume/mute/status stay fast
         return pychromecast.Chromecast(host), True
     raise SystemExit("device %r not found via mDNS (and no host configured in %s)" % (device, CFG))
 

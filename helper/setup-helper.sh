@@ -1,17 +1,17 @@
 #!/bin/sh
 # Run INSIDE the helper LXC (installed by install.sh, or manually):
 #   env CAST_MODE=mp3 HELPER_IP=192.168.1.113 CAST_DEVICE="Boom Box" \
-#       [CAST_ADDR=192.168.1.134] bash setup-helper.sh
+#       [CAST_ADDR=192.168.1.134] [TV_NAME="OLED42C34LA"] bash setup-helper.sh
 #
 # Architecture:
 #   TV (arecord|nc) -> ffmpeg (s16le -> mp3, growing file)
 #        -> tv-stream.py (chunked endless HTTP, :8082)
 #        -> tv-send.py (pychromecast: discovery by name, volume, mute, metadata)
-#        -> Cast device. Web UI on :8081. "Now playing" pushed by the TV daemon
-#        to :8083, kept in /srv/tv-cast/now.json.
+#        -> Cast device. Web UI on :8081.
 #
 # CAST_MODE=mp3  (default) audio-only Cast devices: Chromecast Audio / Nest
 # CAST_MODE=hls  video Cast devices: Chromecast with Google TV etc.
+# Idempotent: safe to re-run.
 set -e
 
 BASE_URL="${BASE_URL:-https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main}"
@@ -31,7 +31,7 @@ apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nginx curl ca-certificates python3 python3-pip
 
 echo "==> pychromecast (sender library: name discovery, volume, mute, metadata)"
-pip3 install -q --break-system-packages pychromecast
+pip3 install -q --break-system-packages pychromecast || pip3 install -q pychromecast
 
 echo "==> project files"
 fetch helper/tv-cast-hls.service   tv-cast-hls.service
@@ -55,22 +55,35 @@ printf '{"device": "%s", "host": %s, "url": "%s", "ctype": "%s", "tv_name": "%s"
   > /etc/tv-cast-send.json
 sed -i "s|^SEG_UNIT=.*|SEG_UNIT=\"$SEG\"|" /root/castctl
 
-echo "==> dirs + services"
+echo "==> install everything (units + binaries first, THEN enable services)"
 mkdir -p /srv/tv-cast/hls
 # No login: lock root, like a UI-created Proxmox CT. Access is from the host:
 #   pct enter <CTID>  /  pct exec <CTID> -- <cmd>
 passwd -l root >/dev/null 2>&1 || true
-systemctl disable icecast2 2>/dev/null || true   # legacy plan-B leftovers
+systemctl disable icecast2 2>/dev/null || true   # legacy leftovers
+
+# systemd units
 install -m 0644 /root/tv-cast-hls.service /etc/systemd/system/tv-cast-hls.service
 install -m 0644 /root/tv-cast-mp3.service /etc/systemd/system/tv-cast-mp3.service
 install -m 0644 /root/tv-stream.service /etc/systemd/system/tv-stream.service
+install -m 0644 /root/tv-cast-ui.service /etc/systemd/system/tv-cast-ui.service
+
+# binaries / scripts
+install -m 0755 /root/castctl /usr/local/bin/castctl
+install -m 0755 /root/tv-send.py /usr/local/bin/tv-send.py
+install -m 0755 /root/tv-stream.py /usr/local/bin/tv-stream.py
+install -m 0755 /root/tv-cast-ui.py /usr/local/bin/tv-cast-ui.py
+
+# nginx (only used by the HLS mode, harmless otherwise)
 install -m 0644 /root/nginx-tv-cast.conf /etc/nginx/sites-available/tv-cast
 ln -sf ../sites-available/tv-cast /etc/nginx/sites-enabled/tv-cast
 rm -f /etc/nginx/sites-enabled/default
-
 nginx -t
 systemctl reload nginx
+
 systemctl daemon-reload
+
+echo "==> enable services"
 if [ "$CAST_MODE" = "hls" ]; then
   systemctl disable --now tv-cast-mp3 tv-stream 2>/dev/null || true
   systemctl enable --now tv-cast-hls
@@ -78,18 +91,10 @@ else
   systemctl disable --now tv-cast-hls 2>/dev/null || true
   systemctl enable --now tv-stream tv-cast-mp3
 fi
-
-install -m 0755 /root/castctl /usr/local/bin/castctl
-install -m 0755 /root/tv-send.py /usr/local/bin/tv-send.py
-install -m 0755 /root/tv-stream.py /usr/local/bin/tv-stream.py
-install -m 0755 /root/tv-cast-ui.py /usr/local/bin/tv-cast-ui.py
-install -m 0644 /root/tv-cast-ui.service /etc/systemd/system/tv-cast-ui.service
-systemctl daemon-reload
 systemctl enable --now tv-cast-ui
-systemctl restart tv-cast-ui 2>/dev/null || true
 
 echo "==> done"
 echo "    Web UI:    http://$(hostname -I | awk '{print $1}'):8081"
 echo "    Stream:    $URL"
 echo "    castctl:   start | stop | status | volume 0.4 | mute on|off"
-systemctl is-active tv-stream "$SEG" tv-cast-ui nginx
+systemctl is-active tv-stream "$SEG" tv-cast-ui nginx || true

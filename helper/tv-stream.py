@@ -64,6 +64,9 @@ def write_state(appid):
     os.replace(tmp, STATE_FILE)
 
 class H(BaseHTTPRequestHandler):
+    # HTTP/1.1 so the endless response is chunked (no Content-Length).
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, *a):
         pass
 

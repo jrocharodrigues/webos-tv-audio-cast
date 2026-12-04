@@ -1,6 +1,6 @@
 [Unit]
 Description=TV -> Chromecast web UI (castctl frontend)
-After=network-online.target tv-cast-hls.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
