@@ -69,7 +69,7 @@ function busy(btn,on){btn.disabled=on;}
 let current='start';
 function setToggle(s){
  // one button: Cast when idle, Stop whenever a session exists (incl. UNKNOWN)
- current=(s.state==='IDLE')?'start':'stop';
+ current=String(s.state).toUpperCase()==='IDLE'?'start':'stop';
  const t=$('toggle');
  t.textContent=current==='start'?'▶ Cast':'■ Stop';
  t.className=current==='start'?'':'playing';
