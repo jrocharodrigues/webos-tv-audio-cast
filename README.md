@@ -53,11 +53,11 @@ WebSocket) can get this to ~1–3 s.
 
 ```sh
 ssh root@<proxmox>
-git clone https://github.com/jrocharodrigues/tv-audio-cast.git /root/tv-audio-cast
+git clone https://github.com/jrocharodrigues/webos-tv-audio-cast.git /root/tv-audio-cast
 cd /root/tv-audio-cast
 ```
 
-(No git on the host? `curl -fsSL https://github.com/jrocharodrigues/tv-audio-cast/archive/refs/heads/main.tar.gz | tar xz -C /root` — the folder will be `tv-audio-cast-main`.)
+(No git on the host? `curl -fsSL https://github.com/jrocharodrigues/webos-tv-audio-cast/archive/refs/heads/main.tar.gz | tar xz -C /root` — the folder will be `webos-tv-audio-cast-main`.)
 
 ### 2. Discover your TV's capture device (optional, ~10 min)
 
@@ -184,3 +184,7 @@ receiver.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+Not affiliated with or endorsed by LG Electronics; "webOS" is a trademark of
+LG Electronics Inc. This project targets the open webOS ecosystem
+(webOS OSE / webOS TV homebrew tooling).
