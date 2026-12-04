@@ -28,15 +28,7 @@ fetch() { # fetch <repo-relative path> <dest>
 
 echo "==> packages"
 apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nginx curl ca-certificates python3 python3-pip python3-pychromecast
-
-echo "==> pychromecast check (apt package above; pip only as fallback)"
-python3 -c "import pychromecast; print('    pychromecast ok')" 2>/dev/null || {
-  echo "    apt package unusable — removing it and trying pip instead"
-  apt-get remove -y -qq python3-pychromecast
-  pip3 install -q --break-system-packages pychromecast || pip3 install -q pychromecast
-}
-python3 -c "import pychromecast" || { echo "ERROR: pychromecast is not importable"; exit 1; }
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nginx curl ca-certificates python3
 
 echo "==> go-chromecast (reliable status readout for the UI/CLI)"
 cd /tmp

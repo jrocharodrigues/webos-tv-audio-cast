@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""tv-send — Cast sender.
-
-One tool per job:
-  - go-chromecast: stop, volume, mute, status (reliable on Chromecast Audio)
-  - pychromecast: ONLY the start-load, because it carries the title/metadata
+"""tv-send — Cast sender. Single tool: go-chromecast (proven reliable on
+Chromecast Audio: load, stop, volume, mute, status).
 
 Config: /etc/tv-cast-send.json
-  {"device": "Boom Box", "host": "192.168.1.134",
-   "url": "http://192.168.1.113:8082/live.mp3", "ctype": "audio/mpeg",
-   "tv_name": "OLED42C34LA"}
+  {"host": "192.168.1.134", "url": "http://192.168.1.113:8082/live.mp3",
+   "ctype": "audio/mpeg", "tv_name": "OLED42C34LA"}
 
 Commands:
-  tv-send start            start casting the configured stream (with TV name)
+  tv-send start            start casting the configured stream
   tv-send stop
   tv-send volume 0.4
   tv-send mute on|off
   tv-send status           JSON: state/title/volume/muted
+
+Note: the Cast device shows the stream URL as its media title; the TV name
+(tv_name) is shown in the web UI / CLI status.
 """
 import json
 import os
@@ -24,12 +23,10 @@ import subprocess
 import sys
 import time
 
-import pychromecast
-
 CFG = "/etc/tv-cast-send.json"
 GCBIN = "/usr/local/bin/go-chromecast"
 HOST_CACHE = "/srv/tv-cast/cast-host.cache"
-CACHE_TTL = 900  # 15 min — refresh on every "start"
+CACHE_TTL = 900  # 15 min
 
 def load_cfg():
     try:
@@ -40,21 +37,6 @@ def load_cfg():
 
 def tv_name(cfg):
     return cfg.get("tv_name") or "LG TV"
-
-def discover_by_name(device, timeout=10):
-    """Return (cast, ip) for a friendly name via mDNS, or (None, None)."""
-    try:
-        casts, browser = pychromecast.get_chromecasts(timeout=timeout)
-    except Exception:
-        return None, None
-    if browser is not None:
-        for info in browser.devices.values():
-            if getattr(info, "friendly_name", None) == device:
-                return pychromecast.Chromecast(info.host), info.host
-    for cast in casts:
-        if cast.name == device:
-            return cast, cast.host
-    return None, None
 
 def cached_host():
     try:
@@ -76,23 +58,6 @@ def save_host(ip):
     except Exception:
         pass
 
-def get_cast(cfg, refresh=False):
-    device = cfg.get("device")
-    if not refresh:
-        ip = cached_host()
-        if ip:
-            return pychromecast.Chromecast(ip)
-    if device:
-        cast, ip = discover_by_name(device)
-        if cast is not None:
-            save_host(ip)
-            return cast
-    host = cfg.get("host") or cached_host()
-    if host:
-        save_host(host)   # remember it so later calls stay fast
-        return pychromecast.Chromecast(host)
-    raise SystemExit("device %r not found via mDNS (and no host configured in %s)" % (device, CFG))
-
 def main():
     if len(sys.argv) < 2:
         print("usage: tv-send {start|stop|volume <0-1>|mute on|off|status}")
@@ -103,7 +68,7 @@ def main():
     def gc_host():
         host = cfg.get("host") or cached_host()
         if not host:
-            raise SystemExit("no device host known yet — run 'start' once")
+            raise SystemExit('no device host known — set "host" in %s (or run once with CAST_ADDR)' % CFG)
         return host
 
     def run_gc(args, timeout=15):
@@ -112,27 +77,15 @@ def main():
         return (out.stdout or "") + (out.stderr or "")
 
     if cmd == "start":
-        # pychromecast ONLY here: its load carries the title.
-        cast = get_cast(cfg, refresh=True)
-        try:
-            cast.wait(timeout=10)
-        except Exception:
-            pass
-        title = tv_name(cfg)
-        cast.media_controller.play_media(
-            cfg["url"],
-            cfg.get("ctype", "audio/mpeg"),
-            title=title,
-        )
-        try:
-            cast.media_controller.block_until_active(timeout=10)
-        except Exception:
-            pass
-        cast.disconnect()
-        print(json.dumps({"ok": True, "action": "start", "title": title, "url": cfg["url"]}))
+        save_host(gc_host())
+        text = run_gc(["load", cfg["url"], "-c", cfg.get("ctype", "audio/mpeg"),
+                       "--transcode=false", "--detach"], timeout=25)
+        ok = "error" not in text.lower()
+        print(json.dumps({"ok": ok, "action": "start", "title": tv_name(cfg),
+                          "url": cfg["url"], "out": text.strip()[-200:]}))
     elif cmd == "stop":
-        run_gc(["stop"])
-        print(json.dumps({"ok": True, "action": "stop"}))
+        text = run_gc(["stop"])
+        print(json.dumps({"ok": True, "action": "stop", "out": text.strip()[-200:]}))
     elif cmd == "volume":
         v = min(1.0, max(0.0, float(sys.argv[2])))
         run_gc(["volume", "%.2f" % v])
@@ -149,17 +102,16 @@ def main():
                               "volume": None, "muted": None,
                               "error": "status read failed: %s" % e}))
             return 0
-        m = re.search(r"\(([A-Z_]+)\)", text)
-        state = m.group(1) if m else "idle"
-        title = None
-        u = re.search(r"\[([^\]]+)\]", text)
-        if u:
-            title = u.group(1)
+        if re.search(r"^\s*Idle", text):
+            state = "idle"
+        else:
+            m = re.search(r"\(([A-Z_]+)\)", text)
+            state = m.group(1) if m else "unknown"
         vol = re.search(r"volume=([0-9.]+)", text)
         mut = re.search(r"muted=(true|false)", text)
         print(json.dumps({
             "state": state,
-            "title": title,
+            "title": tv_name(cfg) if state == "PLAYING" else None,
             "volume": float(vol.group(1)) if vol else None,
             "muted": mut.group(1) == "true" if mut else None,
         }))
