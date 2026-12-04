@@ -1,87 +1,153 @@
 #!/usr/bin/env python3
-"""tv-cast-ui — tiny web UI for castctl (TV audio -> Chromecast).
+"""tv-cast-ui — web UI for the TV → Chromecast helper.
 
 Run on the helper LXC: /usr/local/bin/tv-cast-ui.py (systemd: tv-cast-ui.service)
-Open http://<helper-ip>:8081 in a browser.
+Open http://<helper-ip>:8081 in a browser. LAN-only, no auth.
 
-LAN-only, no auth — only run this on a trusted network.
+Buttons give immediate feedback; the panel polls real state every 4 s.
 """
 import json
 import subprocess
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 PORT = 8081
 CASTCTL = "/usr/local/bin/castctl"
+SEND = "/usr/local/bin/tv-send.py"
+SEG_UNIT = "tv-cast-mp3"
+HLSDIR = "/srv/tv-cast/hls"
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TV → Chromecast</title>
 <style>
- body{font-family:system-ui,sans-serif;background:#101418;color:#e8eaed;max-width:520px;margin:2rem auto;padding:0 1rem}
- h1{font-size:1.2rem}
- .card{background:#1c232b;border-radius:12px;padding:1rem;margin:1rem 0}
- button{font-size:1rem;border:0;border-radius:8px;padding:.7rem 1.1rem;margin:.3rem;cursor:pointer}
- #start{background:#1f7a3d;color:#fff} #stop{background:#8c2f2f;color:#fff}
- #muteOn,#muteOff{background:#37414c;color:#e8eaed}
- input[type=range]{width:70%;vertical-align:middle}
- pre{background:#0a0d10;border-radius:8px;padding:.7rem;font-size:.75rem;overflow:auto;max-height:220px}
- .dim{color:#8a94a0;font-size:.8rem}
+ body{font-family:system-ui,sans-serif;background:#0f141a;color:#e8eaed;max-width:520px;margin:2rem auto;padding:0 1rem}
+ h1{font-size:1.15rem;display:flex;align-items:center;gap:.6rem}
+ .dot{width:12px;height:12px;border-radius:50%;background:#666;display:inline-block}
+ .dot.playing{background:#2ecc71;box-shadow:0 0 8px #2ecc71}
+ .card{background:#1a212b;border-radius:12px;padding:1rem;margin:1rem 0}
+ button{font-size:1rem;border:0;border-radius:8px;padding:.65rem 1rem;margin:.3rem .4rem .3rem 0;cursor:pointer;color:#fff}
+ button:disabled{opacity:.45;cursor:wait}
+ #start{background:#1f7a3d} #stop{background:#8c2f2f} #mute{background:#37414c;min-width:110px}
+ input[type=range]{width:62%;vertical-align:middle;accent-color:#2ecc71}
+ .dim{color:#8a94a0;font-size:.85rem}
+ .badge{padding:.2rem .6rem;border-radius:6px;background:#37414c;font-size:.85rem}
+ .badge.playing{background:#1f7a3d}
+ pre{background:#0a0d10;border-radius:8px;padding:.7rem;font-size:.75rem;overflow:auto;max-height:160px;white-space:pre-wrap}
+ #toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);background:#26323f;color:#fff;
+        padding:.6rem 1.1rem;border-radius:8px;opacity:0;transition:opacity .25s;font-size:.9rem;pointer-events:none}
+ #toast.err{background:#7a2b2b}
 </style></head><body>
-<h1>TV → Chromecast</h1>
+<h1><span id="dot" class="dot"></span> TV → Chromecast</h1>
+<div class="card">
+ <div><span id="badge" class="badge">…</span> <span id="title" class="dim">checking…</span></div>
+ <div class="dim" style="margin-top:.5rem" id="meta"></div>
+</div>
 <div class="card">
  <button id="start">▶ Cast</button>
  <button id="stop">■ Stop</button>
- <span class="dim" id="latency"></span>
+ <button id="mute">Mute device</button>
 </div>
 <div class="card">
- <label>Chromecast volume</label><br>
+ <label>Device volume</label><br>
  <input type="range" id="vol" min="0" max="1" step="0.02" value="0.4">
- <span id="volVal" class="dim">0.4</span>
-</div>
-<div class="card">
- <button id="muteOn">TV speakers: mute</button>
- <button id="muteOff">TV speakers: unmute</button>
- <span class="dim">cast-only vs multiroom</span>
+ <span id="volVal" class="dim">0.40</span>
+ <div class="dim" id="latency"></div>
 </div>
 <div class="card"><div class="dim">Status</div><pre id="status">loading…</pre></div>
+<div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
-function api(path, opts){
- return fetch('/api/'+path, opts||{method:'GET'}).then(r=>r.json()).catch(e=>({error:String(e)}));
+let toastTimer=null;
+function toast(msg,err){const t=$('toast');t.textContent=msg;t.className=err?'err':'';t.style.opacity=1;
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.opacity=0,2600);}
+async function api(path,opts){
+ try{const r=await fetch('/api/'+path,opts||{method:'GET'});return await r.json();}
+ catch(e){return {ok:false,error:String(e)};}
 }
-$('start').onclick=()=>api('start',{method:'POST'}).then(x=>refresh());
-$('stop').onclick=()=>api('stop',{method:'POST'}).then(x=>refresh());
-$('muteOn').onclick=()=>api('tvmute?state=on',{method:'POST'}).then(x=>refresh());
-$('muteOff').onclick=()=>api('tvmute?state=off',{method:'POST'}).then(x=>refresh());
-$('vol').oninput=e=>{$('volVal').textContent=e.target.value;};
-$('vol').onchange=e=>api('volume?value='+encodeURIComponent(e.target.value),{method:'POST'});
-function refresh(){
- api('status').then(s=>{
-  $('status').textContent = (s.cast||'') + '\\nservice: ' + (s.service||'?') + '\\nui: ' + (s.ui||'?');
-  if (s.latency) $('latency').textContent = '~'+s.latency+'s end-to-end';
- });
+function busy(btn,on){btn.disabled=on;btn.dataset.label=btn.textContent;}
+$('start').onclick=async()=>{const b=$('start');busy(b,true);b.textContent='Starting…';
+ const r=await api('start',{method:'POST'});busy(b,false);b.textContent='▶ Cast';
+ toast(r.ok?'Casting started':'Start failed: '+(r.error||'unknown'),!r.ok);refresh();};
+$('stop').onclick=async()=>{const b=$('stop');busy(b,true);b.textContent='Stopping…';
+ const r=await api('stop',{method:'POST'});busy(b,false);b.textContent='■ Stop';
+ toast(r.ok?'Stopped':'Stop failed: '+(r.error||'unknown'),!r.ok);refresh();};
+$('mute').onclick=async()=>{const b=$('mute');busy(b,true);
+ const r=await api('mute',{method:'POST'});busy(b,false);
+ toast(r.ok?(r.muted?'Device muted':'Device unmuted'):'Mute failed',!r.ok);refresh();};
+let volTimer=null;
+$('vol').oninput=e=>{$('volVal').textContent=(+e.target.value).toFixed(2);};
+$('vol').onchange=async e=>{const v=e.target.value;
+ toast('Setting volume '+v+'…');
+ clearTimeout(volTimer);volTimer=setTimeout(async()=>{
+  const r=await api('volume?value='+encodeURIComponent(v),{method:'POST'});
+  if(!r.ok)toast('Volume failed: '+(r.error||''),true);},250);};
+async function refresh(){
+ const s=await api('status');
+ $('dot').className='dot'+(s.state==='PLAYING'?' playing':'');
+ $('badge').textContent=s.state||'unknown';$('badge').className='badge'+(s.state==='PLAYING'?' playing':'');
+ $('title').textContent=(s.state==='PLAYING'&&s.title)?s.title:(s.now||'');
+ $('mute').textContent=s.muted?'Unmute device':'Mute device';
+ if(s.volume!==null&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=(+s.volume).toFixed(2);}
+ $('meta').textContent='Now on TV: '+(s.now||'—');
+ $('latency').textContent=s.age!=null?('~'+s.age+'s behind live'):'';
+ $('status').textContent=[ 'encoder: '+(s.service||'?'), 'device: '+(s.state||'?'),
+   'volume: '+(s.volume!=null?s.volume.toFixed(2):'?')+(s.muted?' (muted)':''),
+   s.error||''].filter(Boolean).join('\\n');
 }
-setInterval(refresh,5000);
+setInterval(refresh,4000);
 refresh();
 </script></body></html>"""
 
-def run(cmd, timeout=20):
+_cache = {"t": 0, "v": None}
+
+def run(cmd, timeout=30):
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return {"ok": p.returncode == 0, "out": (p.stdout or "") + (p.stderr or "")}
     except subprocess.TimeoutExpired:
         return {"ok": False, "out": "timed out"}
 
+def send_status():
+    now = time.time()
+    if _cache["v"] is not None and now - _cache["t"] < 4:
+        return _cache["v"]
+    out = run(["python3", SEND, "status"], 20)
+    data = {}
+    for line in out["out"].splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                data = json.loads(line)
+            except Exception:
+                pass
+    if not data:
+        data = {"state": "unknown", "error": out["out"].strip()[-200:]}
+    _cache["v"] = data
+    _cache["t"] = now
+    return data
+
+def age_of_newest():
+    r = run(["bash", "-c",
+             "ls -t %s/* 2>/dev/null | head -1 | xargs -r stat -c %Y 2>/dev/null" % HLSDIR], 5)
+    v = r["out"].strip()
+    if v.isdigit():
+        return int(time.time()) - int(v) + 4
+    return None
+
 class H(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-    def _send(self, body, code=200, ctype="application/json"):
-        data = json.dumps(body).encode()
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, code=200):
+        data = json.dumps(obj).encode()
         self.send_response(code)
-        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             data = PAGE.encode()
@@ -90,44 +156,45 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
-            return
-        if self.path.startswith("/api/"):
-            return self.api()
-        self._send({"error": "not found"}, 404)
+        elif self.path.startswith("/api/"):
+            self.api()
+        else:
+            self._json({"error": "not found"}, 404)
+
     def do_POST(self):
         if self.path.startswith("/api/"):
-            return self.api()
-        self._send({"error": "not found"}, 404)
+            self.api()
+        else:
+            self._json({"error": "not found"}, 404)
+
     def api(self):
         q = parse_qs(urlparse(self.path).query)
         name = urlparse(self.path).path[len("/api/"):]
         if name == "status":
-            svc = run(["systemctl", "is-active", "tv-cast-hls", "tv-cast-mp3"], 5)
-            cast = run([CASTCTL, "status"], 15)
-            seg = run(["bash", "-c",
-                       "ls -t /srv/tv-cast/hls/* 2>/dev/null | head -1 | xargs -r stat -c %Y 2>/dev/null"], 5)
-            latency = ""
-            if seg.get("out", "").strip().isdigit():
-                import time
-                age = int(time.time()) - int(seg["out"].strip())
-                # hls_time=2 + ~4s cast buffer ≈ age of oldest still-buffered audio
-                latency = str(age + 4)
-            return self._send({"service": svc.get("out", "").strip(),
-                               "cast": cast.get("out", "").strip()[-600:],
-                               "latency": latency})
+            data = dict(send_status())
+            data["service"] = run(["systemctl", "is-active", SEG_UNIT], 5)["out"].strip()
+            data["age"] = age_of_newest()
+            return self._json(data)
         if name == "start":
-            return self._send(run([CASTCTL, "start"], 40))
+            r = run([CASTCTL, "start"], 40)
+            return self._json({"ok": r["ok"], "out": r["out"][-300:], "error": r["out"][-300:] if not r["ok"] else None})
         if name == "stop":
-            return self._send(run([CASTCTL, "stop"], 20))
+            r = run([CASTCTL, "stop"], 30)
+            return self._json({"ok": True, "out": r["out"][-200:]})
         if name == "volume":
-            v = (q.get("value") or ["0.4"])[0]
-            try: v = min(1.0, max(0.0, float(v)))
-            except ValueError: return self._send({"error": "bad value"}, 400)
-            return self._send(run([CASTCTL, "volume", f"{v:.2f}"], 15))
-        if name == "tvmute":
-            s = (q.get("state") or ["off"])[0]
-            return self._send(run([CASTCTL, "tv-mute", s], 20))
-        self._send({"error": "unknown endpoint"}, 404)
+            try:
+                v = min(1.0, max(0.0, float((q.get("value") or ["0.4"])[0])))
+            except ValueError:
+                return self._json({"ok": False, "error": "bad value"}, 400)
+            r = run([CASTCTL, "volume", "%.2f" % v], 20)
+            return self._json({"ok": r["ok"], "error": r["out"][-200:] if not r["ok"] else None})
+        if name == "mute":
+            s = send_status()
+            target = "off" if s.get("muted") else "on"
+            r = run([CASTCTL, "mute", target], 20)
+            return self._json({"ok": r["ok"], "muted": target == "on",
+                               "error": r["out"][-200:] if not r["ok"] else None})
+        self._json({"error": "unknown endpoint"}, 404)
 
 if __name__ == "__main__":
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

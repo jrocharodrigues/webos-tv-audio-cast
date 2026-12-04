@@ -1,14 +1,13 @@
 [Unit]
-Description=TV audio -> Icecast MP3 (raw PCM TCP in, endless MP3 stream out)
-After=network-online.target icecast2.service
+Description=TV audio -> MP3 encoder (raw PCM TCP in, growing MP3 file out)
+After=network-online.target
 Wants=network-online.target
 
 [Service]
-# Plan B for audio-only Cast devices (Chromecast Audio, Nest speakers): they
-# don't decode HLS, and a plain growing file served by nginx ends at the size
-# seen at request time. Icecast streams chunked, endless MP3 — the format
-# these devices are built for.
-ExecStart=/usr/bin/ffmpeg -hide_banner -loglevel warning -f s16le -ar 48000 -ac 2 -i tcp://0.0.0.0:48000?listen=1 -c:a libmp3lame -b:a 160k -flush_packets 1 -f mp3 -content_type audio/mpeg -ice_name "webOS TV" icecast://source:tvcast@127.0.0.1:8000/tv
+# Encodes the TV's raw PCM push into a growing MP3 served by tv-stream
+# (chunked, no Content-Length). One conversion only: s16le -> mp3.
+# Switch to AAC (adts) or FLAC with one-line changes + matching content type.
+ExecStart=/usr/bin/ffmpeg -hide_banner -loglevel warning -f s16le -ar 48000 -ac 2 -i tcp://0.0.0.0:48000?listen=1 -c:a libmp3lame -b:a 192k -flush_packets 1 -f mp3 -write_xing 0 /srv/tv-cast/hls/live.mp3
 
 Restart=always
 RestartSec=2

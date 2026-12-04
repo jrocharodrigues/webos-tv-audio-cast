@@ -1,63 +1,39 @@
 #!/bin/sh
-# castctl — control TV->Chromecast casting from the helper LXC.
-# Install: /usr/local/bin/castctl (setup-helper.sh does this).
+# castctl — start/stop casting + manage the encoder unit.
+# Device operations (discovery, volume, mute, metadata) live in tv-send.py.
 #
-#   castctl start            start the segmenter and cast to the device
-#   castctl stop             stop casting + segmenter
-#   castctl volume 0.4       set device volume (0.0–1.0)
-#   castctl status           device media status + service state
-#   castctl tv-mute on|off   mute/unmute the TV speakers (cast-only mode);
-#                            needs TV_HOST + ssh key auth set up first
+#   castctl start | stop | status
+#   castctl volume 0.4
+#   castctl mute on|off
 
-HELPER_IP="192.168.1.50"        # <-- EDIT: this LXC's LAN IP (Chromecast fetches the stream from here)
-DEVICE="Chromecast Audio"       # <-- EDIT: as shown by `go-chromecast ls`
-CAST_ADDR="${CAST_ADDR:-}"      # <-- optional: pin the device by IP to skip mDNS discovery
-                                #     (use when the container can't see cast mDNS)
-STREAM_URL="http://${HELPER_IP}:8080/tv.m3u8"
-STREAM_CT="${STREAM_CT:-application/x-mpegURL}"   # content-type for the load;
-                                # plan B (MP3 endpoint): STREAM_CT=audio/mpeg + STREAM_URL=http://.../live.mp3
-TV_HOST=""                      # <-- optional: TV IP for tv-mute (ssh root@$TV_HOST must work keyless)
-
-GCBIN="$(command -v go-chromecast 2>/dev/null || true)"
-[ -n "$GCBIN" ] || GCBIN=/usr/local/bin/go-chromecast
-if [ -n "$CAST_ADDR" ]; then
-  gc() { "$GCBIN" -a "$CAST_ADDR" -p 8009 "$@"; }   # by IP: no mDNS needed
-else
-  gc() { "$GCBIN" -n "$DEVICE" "$@"; }              # by name: mDNS discovery
-fi
-
-SEG_UNIT="${SEG_UNIT:-tv-cast-hls}"   # segmenter systemd unit (tv-cast-mp3 for plan B)
+SEG_UNIT="${SEG_UNIT:-tv-cast-mp3}"   # encoder unit (tv-cast-hls for video Cast targets)
+PY=/usr/bin/python3
+SEND=/usr/local/bin/tv-send.py
 
 case "$1" in
   start)
     systemctl start "$SEG_UNIT"
-    echo "segmenter starting..."
+    echo "encoder starting..."
     sleep 1
-    gc load "$STREAM_URL" -c "$STREAM_CT" --transcode=false --detach
-    echo "casting $STREAM_URL"
+    exec "$PY" "$SEND" start
     ;;
   stop)
-    gc stop
+    "$PY" "$SEND" stop 2>/dev/null || true
     systemctl stop "$SEG_UNIT"
     echo "stopped"
     ;;
   volume)
-    gc volume "$2"
+    exec "$PY" "$SEND" volume "$2"
+    ;;
+  mute)
+    exec "$PY" "$SEND" mute "$2"
     ;;
   status)
-    gc status
+    "$PY" "$SEND" status
     systemctl is-active "$SEG_UNIT"
     ;;
-  tv-mute)
-    [ -n "$TV_HOST" ] || { echo "set TV_HOST in castctl first"; exit 1; }
-    case "$2" in
-      on)  ssh root@"$TV_HOST" "luna-send -f -n 1 luna://com.webos.service.apiadapter/audio/setMute '{\"mute\":true}'" ;;
-      off) ssh root@"$TV_HOST" "luna-send -f -n 1 luna://com.webos.service.apiadapter/audio/setMute '{\"mute\":false}'" ;;
-      *) echo "usage: castctl tv-mute on|off"; exit 1 ;;
-    esac
-    ;;
   *)
-    echo "usage: castctl {start|stop|volume <0-1>|status|tv-mute on|off}"
+    echo "usage: castctl {start|stop|status|volume <0-1>|mute on|off}"
     exit 1
     ;;
 esac

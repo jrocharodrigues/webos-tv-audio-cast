@@ -11,12 +11,22 @@
 
 HOST="192.168.1.50"     # <-- EDIT: helper LXC IP (static/DHCP reservation)
 PORT="48000"
+META_PORT="8083"
 DEV="hw:0,10"           # lg115x card: first capture device = the full mix (apps + HDMI).
                          # Verified by Glasshouse (audiolevels.js) on webOS 25 and by
                          # discover.sh on this TV (ratio 0.98). hw:0,12-15 also carry
                          # audio; card 1 (hw:1,x) is mic/feedback — never use.
 RATE="48000"
 LOG="/tmp/tv-audio-cast.log"
+
+# "Now playing" push: every 10s send the foreground appId to the helper,
+# which maps it to a friendly name and shows it on the Chromecast/web UI.
+( while true; do
+    APP=$(luna-send -f -n 1 luna://com.webos.service.applicationManager/getForegroundAppInfo 2>/dev/null \
+      | sed -n 's/.*"appId":[[:space:]]*"\([^"]*\)".*/\1/p')
+    [ -n "$APP" ] && echo "$APP" | nc "$HOST" "$META_PORT" 2>/dev/null
+    sleep 10
+  done ) &
 
 echo "tv-audio-cast: start, $DEV -> $HOST:$PORT ($(date))" >> "$LOG"
 

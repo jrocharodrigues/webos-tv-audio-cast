@@ -11,35 +11,44 @@ Verified working on an LG OLED (firmware 43.x, webOS 25 era) with the
 (apps + HDMI), matching Glasshouse's own findings for this card.
 
 ```
-┌───────────── TV (rooted webOS) ─────────────┐        ┌───────────── Helper (Proxmox LXC) ─────────────┐        ┌───────────────┐
-│  arecord -D hw:0,10 ──►  busybox nc        │        │  ffmpeg (tcp://:48000, s16le)                  │        │ Chromecast    │
-│  (taps live mix)       raw PCM over TCP ───┼───────►│    → AAC → HLS 1s segments → nginx :8080       │        │ Audio         │
-│                                             │        │  go-chromecast load http://<helper>:8080/tv.m3u8┼───────►│ (plays HLS)   │
-└─────────────────────────────────────────────┘        └─────────────────────────────────────────────────┘        └───────────────┘
+┌───────────── TV (rooted webOS) ─────────────┐        ┌───────────── Helper (Proxmox LXC) ─────────────────────┐        ┌───────────────┐
+│  arecord -D hw:0,10 ──►  busybox nc        │        │  ffmpeg (tcp://:48000, s16le→mp3, growing file)          │        │ Chromecast    │
+│  (taps live mix)       raw PCM over TCP ───┼───────►│  tv-stream.py (chunked endless HTTP :8082)              │        │ Audio         │
+│  + foreground appId ──► nc :8083 ──────────┼───────►│  tv-send.py (pychromecast: name discovery, metadata) ────┼───────►│ (pulls stream)│
+└─────────────────────────────────────────────┘        └──────────────────────────────────────────────────────────┘        └───────────────┘
 ```
 
 **Why the encoding lives on the helper, not the TV:** the TV's CPU is weak
 (Glasshouse measured load ~38 with just Spotify + screensaver on an A1) and the
 TV ships no ffmpeg. On the TV this is just `arecord | nc` — nearly free.
 
-**Latency reality:** HLS on a Chromecast buffers ≈ 4–10 s. Great for music,
-radio, podcasts. **Not lip-sync for movies/TV** (audio arrives late; LG's AV
-sync can only delay audio further). A phase-2 custom Cast receiver (Web Audio +
+**Audio-only Cast devices** (Chromecast Audio, Nest speakers) don't decode
+HLS — they play endless progressive streams, so the default path is a single
+conversion (`s16le → mp3`) served as a chunked stream, and the Cast device
+fetches it directly (same architecture as
+[youtube-audio-caster](https://github.com/michaelgtodd/youtube-audio-caster):
+the speaker pulls from a URL and keeps its own buffer). Video Cast targets can
+switch to the HLS segmenter with `CAST_MODE=hls`.
+
+**Latency reality:** a few seconds behind live. Great for music, radio,
+podcasts. **Not lip-sync for movies/TV** (audio arrives late; LG's AV sync can
+only delay audio further). A phase-2 custom Cast receiver (Web Audio +
 WebSocket) can get this to ~1–3 s.
 
 ## Files
 
 | File | Where it runs | Role |
 |---|---|---|
-| [install.sh](install.sh) | Proxmox host | **One-command installer** (community-scripts style): LXC + full config, optional TV deploy |
+| [install.sh](install.sh) | Proxmox host | **One-command installer** (community-scripts style): LXC + full config |
 | [tv/discover.sh](tv/discover.sh) | TV (SSH) | Finds which ALSA capture device taps the live mix |
-| [tv/70-tv-audio-cast](tv/70-tv-audio-cast) | TV (root, boot daemon) | `arecord → nc`, pushes raw PCM to the helper |
-| [helper/pve-create-lxc.sh](helper/pve-create-lxc.sh) | Proxmox host | Creates the Debian 12 helper LXC |
-| [helper/setup-helper.sh](helper/setup-helper.sh) | inside the LXC | Installs ffmpeg, nginx, go-chromecast, UI |
-| [helper/tv-cast-hls.service](helper/tv-cast-hls.service) | LXC (systemd) | `ffmpeg tcp://:48000 → AAC → HLS` |
-| [helper/nginx-tv-cast.conf](helper/nginx-tv-cast.conf) | LXC (nginx) | Serves the HLS segments on :8080 |
-| [helper/castctl](helper/castctl) | LXC | `start / stop / volume / status / tv-mute` CLI |
-| [helper/tv-cast-ui.py](helper/tv-cast-ui.py) + [tv-cast-ui.service](helper/tv-cast-ui.service) | LXC (systemd) | Web UI on :8081 |
+| [tv/70-tv-audio-cast](tv/70-tv-audio-cast) | TV (root, boot daemon) | `arecord → nc` (raw PCM) + pushes the foreground appId for "now playing" |
+| [helper/setup-helper.sh](helper/setup-helper.sh) | inside the LXC | Installs ffmpeg, pychromecast, stream server, web UI |
+| [helper/tv-cast-mp3.service](helper/tv-cast-mp3.service) | LXC (systemd) | `ffmpeg tcp://:48000 → mp3` growing file (one conversion) |
+| [helper/tv-stream.py](helper/tv-stream.py) + [tv-stream.service](helper/tv-stream.service) | LXC (systemd) | Chunked endless stream on :8082 + "now playing" state on :8083 |
+| [helper/tv-send.py](helper/tv-send.py) | LXC | pychromecast sender: name discovery, volume, mute, **metadata** |
+| [helper/castctl](helper/castctl) | LXC | `start / stop / status / volume / mute` CLI wrapper |
+| [helper/tv-cast-ui.py](helper/tv-cast-ui.py) + [tv-cast-ui.service](helper/tv-cast-ui.service) | LXC (systemd) | Web UI on :8081 (state, volume, mute, feedback) |
+| [helper/tv-cast-hls.service](helper/tv-cast-hls.service) + [nginx-tv-cast.conf](helper/nginx-tv-cast.conf) | LXC | Optional HLS path for video Cast targets |
 
 ## Prerequisites
 
@@ -203,23 +212,22 @@ ssh root@<TV_IP> "luna-send -f -n 1 luna://com.webos.service.apiadapter/audio/se
 call is the one that really does.)
 `castctl` has a `tv-mute on|off` shortcut if you set `TV_HOST`.
 
-## Chromecast Audio / audio-only Cast devices — use the MP3/Icecast endpoint
+## Chromecast Audio / audio-only Cast devices (default)
 
-**Audio-only Cast devices (Chromecast Audio, Nest/Google Home speakers) do not
-decode HLS** in the Default Media Receiver — they play progressive MP3/AAC
-streams (Icecast-style), which is also why a plain file served by nginx stops
-after a few seconds (Content-Length is fixed at request time). The helper runs
-an Icecast server for exactly this. Verified on a Chromecast Audio:
+Audio-only Cast devices (Chromecast Audio, Nest/Google Home speakers) don't
+decode HLS — they play endless progressive streams, and a plain static file
+stops after a few seconds (fixed Content-Length). The default `CAST_MODE=mp3`
+uses one conversion (`s16le → mp3`) + a tiny chunked stream server
+(`tv-stream.py`), no Icecast involved. Re-run the setup to switch modes:
 
 ```sh
-pct exec <CTID> -- bash -c "curl -fsSL 'https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/helper/setup-helper.sh' -o /root/setup-helper.sh"
 pct exec <CTID> -- env CAST_MODE=mp3 HELPER_IP=<helper-ip> CAST_DEVICE="Boom Box" bash /root/setup-helper.sh
-pct exec <CTID> -- env CAST_ADDR=<cca-ip> /usr/local/bin/castctl start
+pct exec <CTID> -- castctl start
 ```
 
-Stream URL: `http://<helper-ip>:8000/tv` (Icecast). (Video Cast targets —
-Chromecast with Google TV etc. — should keep the HLS segmenter: sliding window,
-survives TV dropouts.)
+`CAST_ADDR=<ip>` optionally pins the device; otherwise `tv-send.py` discovers
+it by name (mDNS). Metadata ("now playing") is pushed by the TV daemon every
+10 s and shown on the device and the web UI.
 
 ## Tuning & troubleshooting
 
