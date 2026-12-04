@@ -6,7 +6,7 @@
 # Architecture:
 #   TV (arecord|nc) -> ffmpeg (s16le -> mp3, growing file)
 #        -> tv-stream.py (chunked endless HTTP, :8082)
-#        -> tv-send.py (pychromecast: discovery by name, volume, mute, metadata)
+#        -> tv-send.py (go-chromecast: load, stop, volume, mute, status)
 #        -> Cast device. Web UI on :8081.
 #
 # CAST_MODE=mp3  (default) audio-only Cast devices: Chromecast Audio / Nest
