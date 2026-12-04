@@ -4,7 +4,7 @@
   "vendor": "jrocharodrigues",
   "type": "web",
   "main": "index.html",
-  "title": "TV Audio Cast",
+  "title": "webOS TV Cast",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "uiRevision": 2,
