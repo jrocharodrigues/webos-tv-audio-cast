@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""tv-send — Cast sender with device discovery, volume, mute and metadata.
+"""tv-send — Cast sender.
+
+One tool per job:
+  - go-chromecast: stop, volume, mute, status (reliable on Chromecast Audio)
+  - pychromecast: ONLY the start-load, because it carries the title/metadata
 
 Config: /etc/tv-cast-send.json
-  {"device": "Boom Box", "host": null, "url": "http://192.168.1.113:8082/live.mp3",
-   "ctype": "audio/mpeg", "tv_name": "LG TV"}
-
-Discovery: by friendly name first (mDNS via zeroconf), falling back to the
-pinned "host" when discovery can't see the device (some LXC bridges block
-multicast). Metadata shown on the device is just the TV's name (tv_name).
+  {"device": "Boom Box", "host": "192.168.1.134",
+   "url": "http://192.168.1.113:8082/live.mp3", "ctype": "audio/mpeg",
+   "tv_name": "OLED42C34LA"}
 
 Commands:
-  tv-send start            start casting the configured stream
+  tv-send start            start casting the configured stream (with TV name)
   tv-send stop
-  tv-send volume 0.4       set device volume 0.0-1.0
+  tv-send volume 0.4
   tv-send mute on|off
   tv-send status           JSON: state/title/volume/muted
 """
@@ -27,6 +28,8 @@ import pychromecast
 
 CFG = "/etc/tv-cast-send.json"
 GCBIN = "/usr/local/bin/go-chromecast"
+HOST_CACHE = "/srv/tv-cast/cast-host.cache"
+CACHE_TTL = 900  # 15 min — refresh on every "start"
 
 def load_cfg():
     try:
@@ -37,9 +40,6 @@ def load_cfg():
 
 def tv_name(cfg):
     return cfg.get("tv_name") or "LG TV"
-
-HOST_CACHE = "/srv/tv-cast/cast-host.cache"
-CACHE_TTL = 900  # 15 min — refresh on every "start"
 
 def discover_by_name(device, timeout=10):
     """Return (cast, ip) for a friendly name via mDNS, or (None, None)."""
@@ -78,22 +78,19 @@ def save_host(ip):
 
 def get_cast(cfg, refresh=False):
     device = cfg.get("device")
-    # 1. fresh cache (fast path for volume/mute/status)
     if not refresh:
         ip = cached_host()
         if ip:
-            return pychromecast.Chromecast(ip), True
-    # 2. mDNS discovery by friendly name
+            return pychromecast.Chromecast(ip)
     if device:
         cast, ip = discover_by_name(device)
         if cast is not None:
             save_host(ip)
-            return cast, True
-    # 3. pinned host / stale cache as resilience fallback
+            return cast
     host = cfg.get("host") or cached_host()
     if host:
-        save_host(host)   # remember it so volume/mute/status stay fast
-        return pychromecast.Chromecast(host), True
+        save_host(host)   # remember it so later calls stay fast
+        return pychromecast.Chromecast(host)
     raise SystemExit("device %r not found via mDNS (and no host configured in %s)" % (device, CFG))
 
 def main():
@@ -102,62 +99,51 @@ def main():
         return 1
     cmd = sys.argv[1]
     cfg = load_cfg()
-    cast, _ok = get_cast(cfg, refresh=(cmd == "start"))
-    try:
-        cast.wait(timeout=10)
-    except Exception:
-        # Receiver app not running (e.g. right after stop/quit_app):
-        # report idle instead of failing the whole call.
-        if cmd == "status":
-            print(json.dumps({"state": "idle", "title": None, "volume": None, "muted": None}))
-            return 0
-        raise
-    mc = cast.media_controller
+
+    def gc_host():
+        host = cfg.get("host") or cached_host()
+        if not host:
+            raise SystemExit("no device host known yet — run 'start' once")
+        return host
+
+    def run_gc(args, timeout=15):
+        out = subprocess.run([GCBIN, "-a", gc_host(), "-p", "8009"] + args,
+                             capture_output=True, text=True, timeout=timeout)
+        return (out.stdout or "") + (out.stderr or "")
 
     if cmd == "start":
+        # pychromecast ONLY here: its load carries the title.
+        cast = get_cast(cfg, refresh=True)
+        try:
+            cast.wait(timeout=10)
+        except Exception:
+            pass
         title = tv_name(cfg)
-        # title= only: a metadata={} dict left the receiver session empty on
-        # Chromecast Audio (load accepted, nothing loaded). The title alone
-        # still shows the TV name on the device.
-        mc.play_media(
+        cast.media_controller.play_media(
             cfg["url"],
             cfg.get("ctype", "audio/mpeg"),
             title=title,
         )
-        mc.block_until_active(timeout=10)
+        try:
+            cast.media_controller.block_until_active(timeout=10)
+        except Exception:
+            pass
+        cast.disconnect()
         print(json.dumps({"ok": True, "action": "start", "title": title, "url": cfg["url"]}))
     elif cmd == "stop":
-        try:
-            mc.stop()
-        except Exception:
-            pass
-        try:
-            cast.quit_app()   # hard-stop: kills the receiver session entirely
-        except Exception:
-            pass
+        run_gc(["stop"])
         print(json.dumps({"ok": True, "action": "stop"}))
     elif cmd == "volume":
         v = min(1.0, max(0.0, float(sys.argv[2])))
-        cast.set_volume(v)
+        run_gc(["volume", "%.2f" % v])
         print(json.dumps({"ok": True, "action": "volume", "volume": v}))
     elif cmd == "mute":
         on = sys.argv[2] == "on"
-        cast.set_volume_muted(on)
+        run_gc(["mute" if on else "unmute"])
         print(json.dumps({"ok": True, "action": "mute", "muted": on}))
     elif cmd == "status":
-        # pychromecast's media-status reporting is unreliable on Chromecast
-        # Audio (stays UNKNOWN/empty even while playing). go-chromecast reads
-        # the receiver state reliably — it showed PLAYING correctly from day 1.
-        host = cfg.get("host") or cached_host()
-        if not host:
-            print(json.dumps({"state": "unknown", "title": None,
-                              "volume": None, "muted": None,
-                              "error": "no device host known yet"}))
-            return 0
         try:
-            out = subprocess.run([GCBIN, "-a", host, "-p", "8009", "status"],
-                                 capture_output=True, text=True, timeout=15)
-            text = (out.stdout or "") + (out.stderr or "")
+            text = run_gc(["status"])
         except Exception as e:
             print(json.dumps({"state": "unknown", "title": None,
                               "volume": None, "muted": None,
@@ -180,7 +166,6 @@ def main():
     else:
         print("unknown command %r" % cmd)
         return 1
-    cast.disconnect()
     return 0
 
 if __name__ == "__main__":
