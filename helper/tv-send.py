@@ -132,11 +132,21 @@ def main():
         cast.set_volume_muted(on)
         print(json.dumps({"ok": True, "action": "mute", "muted": on}))
     elif cmd == "status":
-        cast.media_controller.update_status()
-        st = mc.status
+        # The media namespace only exists while a receiver session is active;
+        # when idle (or right after quit_app) it raises — report idle instead.
+        state = "idle"
+        title = None
+        try:
+            cast.media_controller.update_status()
+            st = mc.status
+            if st is not None:
+                state = str(st.player_state)
+                title = st.title
+        except Exception:
+            pass
         print(json.dumps({
-            "state": str(st.player_state) if st else "idle",
-            "title": st.title if st else None,
+            "state": state,
+            "title": title,
             "volume": round(cast.status.volume_level, 2) if cast.status else None,
             "muted": bool(cast.status.volume_muted) if cast.status else None,
         }))
