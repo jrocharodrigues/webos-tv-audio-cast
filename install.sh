@@ -14,9 +14,9 @@
 set -eE -o pipefail
 
 CTID="${CTID:-}"
-STORAGE="${STORAGE:-local-lvm}"
+STORAGE="${STORAGE:-}"
 TEMPLATE="${TEMPLATE:-}"
-BRIDGE="${BRIDGE:-vmbr0}"
+BRIDGE="${BRIDGE:-}"
 MEMORY="${MEMORY:-512}"
 CORES="${CORES:-1}"
 STATIC_IP="${STATIC_IP:-}"
@@ -44,8 +44,42 @@ BANNER
 [ "$(id -u)" -eq 0 ] || fail "run as root"
 command -v pct >/dev/null 2>&1 || fail "pct not found — run this on a Proxmox host"
 
-# --- Auto-pick the next free CTID when not pinned ---------------------------------
-# Same mechanism as the community-scripts: ask the cluster via pvesh.
+# --- Interactive helpers (whiptail; skipped when not on a TTY) --------------------
+INTERACTIVE=0
+[ -t 0 ] && [ -t 1 ] && command -v whiptail >/dev/null 2>&1 && INTERACTIVE=1
+BT="webOS TV -> Chromecast Audio installer"
+
+wmenu() { # title text default tag item [tag item ...]
+  local title="$1" text="$2" default="$3"; shift 3
+  if [ "$INTERACTIVE" -eq 1 ]; then
+    whiptail --backtitle "$BT" --title "$title" --menu "$text" 16 78 6 --default-item "$default" "$@" 3>&1 1>&2 2>&3 || exit 0
+  else
+    printf '%s\n' "$default"
+  fi
+}
+wradio() { # title text default tag item [tag item ...]
+  local title="$1" text="$2" default="$3"; shift 3
+  if [ "$INTERACTIVE" -eq 1 ]; then
+    local args=() tag item
+    while [ $# -gt 0 ]; do
+      tag="$1"; item="$2"; shift 2
+      if [ "$tag" = "$default" ]; then args+=("$tag" "$item" "ON"); else args+=("$tag" "$item" "OFF"); fi
+    done
+    whiptail --backtitle "$BT" --title "$title" --radiolist "$text" 16 78 2 "${args[@]}" 3>&1 1>&2 2>&3 || exit 0
+  else
+    printf '%s\n' "$default"
+  fi
+}
+winput() { # title text default
+  local title="$1" text="$2" default="$3"
+  if [ "$INTERACTIVE" -eq 1 ]; then
+    whiptail --backtitle "$BT" --title "$title" --inputbox "$text" 10 78 "$default" 3>&1 1>&2 2>&3 || exit 0
+  else
+    printf '%s\n' "$default"
+  fi
+}
+
+# --- CTID: cluster nextid, then ask ------------------------------------------------
 if [ -z "$CTID" ]; then
   NEXTID=$(pvesh get /cluster/nextid 2>/dev/null | tr -dc '0-9')
   if [ -n "$NEXTID" ]; then
@@ -56,10 +90,36 @@ if [ -z "$CTID" ]; then
     CTID=$(( ${HIGH:-99} + 1 ))
     while [ -f "/etc/pve/lxc/$CTID.conf" ]; do CTID=$((CTID + 1)); done
   fi
-  msg "Auto-picked free CTID: $CTID"
+fi
+CTID=$(winput "Container ID" "Container ID for tv-cast (next free on this cluster):" "$CTID")
+[ -f "/etc/pve/lxc/$CTID.conf" ] && fail "CT $CTID already exists — remove it or set CTID="
+
+# --- Storage ------------------------------------------------------------------------
+if [ -z "$STORAGE" ]; then
+  STORAGES=$(pvesm status -content rootdir 2>/dev/null | awk 'NR>1 {print $1}' | tr '\n' ' ')
+  [ -n "$STORAGES" ] || STORAGES="local"
+  DEFAULT_STORAGE=local
+  echo " $STORAGES" | grep -qw "local-lvm" && DEFAULT_STORAGE=local-lvm
+  STORAGE=$(wmenu "Storage" "Storage for the container disk:" "$DEFAULT_STORAGE" \
+    $(for s in $STORAGES; do echo "$s" "$s"; done))
 fi
 
-[ -f "/etc/pve/lxc/$CTID.conf" ] && fail "CT $CTID already exists — remove it or set CTID="
+# --- Bridge + network ---------------------------------------------------------------
+BRIDGE=$(winput "Bridge" "Network bridge:" "${BRIDGE:-vmbr0}")
+if [ -z "$STATIC_IP" ]; then
+  GUESS_IP="$(hostname -I 2>/dev/null | awk '{print $1}')/24"
+  GUESS_GW=$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}')
+  NETMODE=$(wradio "Network" "How should tv-cast get its IP?" "static" \
+    "static" "Static IP (recommended)" \
+    "dhcp"   "DHCP")
+  if [ "$NETMODE" = "static" ]; then
+    STATIC_IP=$(winput "Static IP" "IP address with prefix, e.g. 192.168.1.113/24:" "$GUESS_IP")
+    GATEWAY=$(winput "Gateway" "Default gateway:" "$GUESS_GW")
+  fi
+fi
+
+# --- Cast device --------------------------------------------------------------------
+CAST_DEVICE=$(winput "Chromecast" "Device name as shown by 'go-chromecast ls':" "${CAST_DEVICE:-Chromecast Audio}")
 
 if [ -n "$STATIC_IP" ] && [ -z "$GATEWAY" ]; then
   fail "STATIC_IP set but GATEWAY missing (needed for the container's network config)"

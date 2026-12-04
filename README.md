@@ -56,25 +56,29 @@ Run this **on the Proxmox host, as root**:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/install.sh)"
 ```
 
-It downloads the Debian LXC template if needed, creates the helper container,
-and installs and configures everything inside it (ffmpeg → HLS, nginx,
-go-chromecast, web UI, `castctl`). The TV daemon is a separate step — see
-[Install the TV daemon](#4-install-the-tv-daemon) below.
+Run it in an SSH session and it asks, menu-style (whiptail), for: the
+container ID (pre-filled with the cluster's next free ID), storage, bridge,
+static IP vs DHCP (pre-filled with your host's subnet/gateway), and the
+Chromecast device name. Then it downloads the Debian LXC template if needed,
+creates the helper container, and installs and configures everything inside
+it (ffmpeg → HLS, nginx, go-chromecast, web UI, `castctl`). The TV daemon is
+a separate step — see [Install the TV daemon](#4-install-the-tv-daemon) below.
 
-Settings via environment variables (all optional):
+For automation (or no-TTY runs), every prompt can be pre-answered with
+environment variables — a value that is already set skips its prompt:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CTID` | *(auto)* | Container ID — asks the cluster via `pvesh get /cluster/nextid` (same as community-scripts); set it to pin a specific ID |
-| `STORAGE` | `local-lvm` | Proxmox storage for the CT disk |
+| `CTID` | *(prompt)* | Container ID — pre-filled with `pvesh get /cluster/nextid` |
+| `STORAGE` | *(prompt)* | Proxmox storage for the CT disk (listed from `pvesm`) |
 | `BRIDGE` | `vmbr0` | Network bridge |
-| `STATIC_IP` | *(dhcp)* | Static IP/CIDR for the LXC — **recommended** (`192.168.1.50/24`) |
-| `GATEWAY` | — | Required with `STATIC_IP` |
+| `STATIC_IP` | *(prompt)* | Static IP/CIDR for the LXC — recommended (`192.168.1.50/24`) |
+| `GATEWAY` | *(prompt)* | Required with `STATIC_IP` |
 | `CAST_DEVICE` | `Chromecast Audio` | Your device's cast name (see `go-chromecast ls`) |
 | `MEMORY` / `CORES` | `512` / `1` | Container resources |
 | `TEMPLATE` | *(auto)* | LXC template — auto-picks the newest `debian-12-standard` your mirror offers; set it to pin a specific one |
 
-Example — static IP and a real cast name:
+Example — fully non-interactive, static IP and a real cast name:
 
 ```sh
 STATIC_IP=192.168.1.50/24 GATEWAY=192.168.1.1 \
