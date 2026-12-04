@@ -86,6 +86,20 @@ if [ -n "$ROOT_PASSWORD" ]; then
 else
   passwd -l root >/dev/null 2>&1 || true
 fi
+
+# Console autologin: Proxmox UI -> Shell opens a root shell, no login prompt.
+if [ -f /etc/systemd/system/console-getty.service ]; then
+  sed -i 's|--noclear --keep-baud|--noclear --keep-baud --autologin root|' \
+    /etc/systemd/system/console-getty.service
+  systemctl daemon-reload
+  systemctl restart console-getty.service 2>/dev/null || true
+else
+  mkdir -p /etc/systemd/system/container-getty@1.service.d
+  printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin root --noclear console linux\n' \
+    > /etc/systemd/system/container-getty@1.service.d/autologin.conf
+  systemctl daemon-reload
+  systemctl restart container-getty@1.service 2>/dev/null || true
+fi
 systemctl disable icecast2 2>/dev/null || true   # legacy leftovers
 
 # systemd units
