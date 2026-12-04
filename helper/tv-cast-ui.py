@@ -8,6 +8,7 @@ Buttons give immediate feedback; the panel polls real state every 4 s.
 """
 import json
 import subprocess
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -84,14 +85,16 @@ $('vol').onchange=async e=>{const v=e.target.value;
   if(!r.ok)toast('Volume failed: '+(r.error||''),true);},250);};
 async function refresh(){
  const s=await api('status');
+ if(!s||!s.state){$('dot').className='dot';$('badge').textContent='offline';$('badge').className='badge';
+  $('title').textContent=s&&s.error?('backend: '+s.error):'backend offline';$('status').textContent='waiting for backend…';return;}
  $('dot').className='dot'+(s.state==='PLAYING'?' playing':'');
- $('badge').textContent=s.state||'unknown';$('badge').className='badge'+(s.state==='PLAYING'?' playing':'');
- $('title').textContent=(s.state==='PLAYING'&&s.title)?s.title:'—';
+ $('badge').textContent=s.state;$('badge').className='badge'+(s.state==='PLAYING'?' playing':'');
+ $('title').textContent=(s.state==='PLAYING'&&s.title)?s.title:(s.error?'error: '+s.error:'idle');
  $('mute').textContent=s.muted?'Unmute device':'Mute device';
- if(s.volume!==null&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=(+s.volume).toFixed(2);}
+ if(typeof s.volume==='number'&&!isNaN(s.volume)&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=s.volume.toFixed(2);}
  $('latency').textContent=s.age!=null?('~'+s.age+'s behind live'):'';
  $('status').textContent=[ 'encoder: '+(s.service||'?'), 'device: '+(s.state||'?'),
-   'volume: '+(s.volume!=null?s.volume.toFixed(2):'?')+(s.muted?' (muted)':''),
+   'volume: '+(typeof s.volume==='number'?s.volume.toFixed(2):'?')+(s.muted?' (muted)':''),
    s.error||''].filter(Boolean).join('\\n');
 }
 setInterval(refresh,4000);
@@ -99,6 +102,7 @@ refresh();
 </script></body></html>"""
 
 _cache = {"t": 0, "v": None}
+_lock = threading.Lock()
 
 def run(cmd, timeout=30):
     try:
@@ -108,23 +112,31 @@ def run(cmd, timeout=30):
         return {"ok": False, "out": "timed out"}
 
 def send_status():
+    # Single-flight: only one device query at a time; serve the last result
+    # (or "connecting") while one is running.
     now = time.time()
-    if _cache["v"] is not None and now - _cache["t"] < 4:
+    if _cache["v"] is not None and now - _cache["t"] < 6:
         return _cache["v"]
-    out = run(["python3", SEND, "status"], 20)
-    data = {}
-    for line in out["out"].splitlines():
-        line = line.strip()
-        if line.startswith("{"):
-            try:
-                data = json.loads(line)
-            except Exception:
-                pass
-    if not data:
-        data = {"state": "unknown", "error": out["out"].strip()[-200:]}
-    _cache["v"] = data
-    _cache["t"] = now
-    return data
+    if _lock.locked():
+        return _cache["v"] or {"state": "connecting"}
+    with _lock:
+        now = time.time()
+        if _cache["v"] is not None and now - _cache["t"] < 6:
+            return _cache["v"]
+        out = run(["python3", SEND, "status"], 15)
+        data = {}
+        for line in out["out"].splitlines():
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    data = json.loads(line)
+                except Exception:
+                    pass
+        if not data:
+            data = {"state": "unknown", "error": out["out"].strip()[-200:]}
+        _cache["v"] = data
+        _cache["t"] = now
+        return data
 
 def age_of_newest():
     r = run(["bash", "-c",

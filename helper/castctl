@@ -18,7 +18,7 @@ case "$1" in
     exec "$PY" "$SEND" start
     ;;
   stop)
-    "$PY" "$SEND" stop 2>/dev/null || true
+    "$PY" "$SEND" stop || echo "device stop failed (see above)"
     systemctl stop "$SEG_UNIT"
     echo "stopped"
     ;;
