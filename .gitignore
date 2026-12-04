@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.log
+tvcap-*.wav
+tvcap-*.raw
+tvcap-*.err

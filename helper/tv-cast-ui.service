@@ -1,0 +1,12 @@
+[Unit]
+Description=TV -> Chromecast web UI (castctl frontend)
+After=network-online.target tv-cast-hls.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/tv-cast-ui.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

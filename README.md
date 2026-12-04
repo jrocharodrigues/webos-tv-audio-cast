@@ -1,0 +1,186 @@
+# tv-audio-cast — LG webOS TV audio → Chromecast Audio
+
+Stream whatever the TV is playing to a Chromecast Audio (or any Cast/Nest
+speaker), using the ALSA capture tap documented in Glasshouse's research
+([TV-RESEARCH.md](https://github.com/rorygallagher2024/glasshouse/blob/main/docs/development/TV-RESEARCH.md))
+and the capture technique proven by
+[nickvsnetworking/webos-audiostream-remote](https://github.com/nickvsnetworking/webos-audiostream-remote).
+
+Verified working on an LG OLED (firmware 43.x, webOS 25 era) with the
+`lg115x` sound card — capture device `hw:0,10` carries the full mix
+(apps + HDMI), matching Glasshouse's own findings for this card.
+
+```
+┌───────────── TV (rooted webOS) ─────────────┐        ┌───────────── Helper (Proxmox LXC) ─────────────┐        ┌───────────────┐
+│  arecord -D hw:0,10 ──►  busybox nc        │        │  ffmpeg (tcp://:48000, s16le)                  │        │ Chromecast    │
+│  (taps live mix)       raw PCM over TCP ───┼───────►│    → AAC → HLS 1s segments → nginx :8080       │        │ Audio         │
+│                                             │        │  go-chromecast load http://<helper>:8080/tv.m3u8┼───────►│ (plays HLS)   │
+└─────────────────────────────────────────────┘        └─────────────────────────────────────────────────┘        └───────────────┘
+```
+
+**Why the encoding lives on the helper, not the TV:** the TV's CPU is weak
+(Glasshouse measured load ~38 with just Spotify + screensaver on an A1) and the
+TV ships no ffmpeg. On the TV this is just `arecord | nc` — nearly free.
+
+**Latency reality:** HLS on a Chromecast buffers ≈ 4–10 s. Great for music,
+radio, podcasts. **Not lip-sync for movies/TV** (audio arrives late; LG's AV
+sync can only delay audio further). A phase-2 custom Cast receiver (Web Audio +
+WebSocket) can get this to ~1–3 s.
+
+## Files
+
+| File | Where it runs | Role |
+|---|---|---|
+| [tv/discover.sh](tv/discover.sh) | TV (SSH) | Finds which ALSA capture device taps the live mix |
+| [tv/70-tv-audio-cast](tv/70-tv-audio-cast) | TV (root, boot daemon) | `arecord → nc`, pushes raw PCM to the helper |
+| [helper/pve-create-lxc.sh](helper/pve-create-lxc.sh) | Proxmox host | Creates the Debian 12 helper LXC |
+| [helper/setup-helper.sh](helper/setup-helper.sh) | inside the LXC | Installs ffmpeg, nginx, go-chromecast, UI |
+| [helper/tv-cast-hls.service](helper/tv-cast-hls.service) | LXC (systemd) | `ffmpeg tcp://:48000 → AAC → HLS` |
+| [helper/nginx-tv-cast.conf](helper/nginx-tv-cast.conf) | LXC (nginx) | Serves the HLS segments on :8080 |
+| [helper/castctl](helper/castctl) | LXC | `start / stop / volume / status / tv-mute` CLI |
+| [helper/tv-cast-ui.py](helper/tv-cast-ui.py) + [tv-cast-ui.service](helper/tv-cast-ui.service) | LXC (systemd) | Web UI on :8081 |
+
+## Prerequisites
+
+- Rooted TV with SSH + Homebrew Channel
+- A Proxmox server (or any always-on Debian-ish Linux box — the "helper")
+- Chromecast Audio on the same LAN as the helper
+- IPs you control: the helper's (static or DHCP reservation) and the TV's
+
+## Setup
+
+### 1. Get the repo onto your Proxmox host
+
+```sh
+ssh root@<proxmox>
+git clone https://github.com/jrocharodrigues/tv-audio-cast.git /root/tv-audio-cast
+cd /root/tv-audio-cast
+```
+
+(No git on the host? `curl -fsSL https://github.com/jrocharodrigues/tv-audio-cast/archive/refs/heads/main.tar.gz | tar xz -C /root` — the folder will be `tv-audio-cast-main`.)
+
+### 2. Discover your TV's capture device (optional, ~10 min)
+
+Already confirmed on the `lg115x` card: **`hw:0,10` is the mix** (apps + HDMI,
+verified by Glasshouse and on this TV). The discovery step is still worth 5
+minutes to confirm *your* model and to check whether `hw:0,11` is the
+hardware AAC tap:
+
+```sh
+scp /root/tv-audio-cast/tv/discover.sh root@<TV_IP>:/tmp/
+# 1) start something playing (Spotify / TV channel / HDMI source)
+ssh root@<TV_IP> 'sh /tmp/discover.sh 5'
+# 2) pull the recordings and listen to each:
+scp 'root@<TV_IP>:/tmp/tvcap-*.wav' .
+```
+
+Known taps so far (varies by model/SoC):
+
+| TV / webOS | device | notes |
+|---|---|---|
+| A1, webOS 6.5.3 | `hw:0,10`, `hw:0,12` | "Pcm8/Pcm9 capture App" — the live mix (Glasshouse) |
+| webOS 7.4.0 | `hw:0,13` | "MARS CAPTURE_TEST" — all audio, any output |
+| **`lg115x` card (2025+)** | **`hw:0,10`** | **first capture device = full mix (apps + HDMI). Card 1 (`hw:1,x`) is mic/speaker-feedback — never use.** |
+
+If the AAC tap works (`arecord -D hw:0,11 -t raw` emits ADTS `FF F1`/`FF F9`),
+we can remux the hardware AAC and skip CPU encoding — nice-to-have, not needed.
+
+### 3. Build the helper LXC (on the Proxmox host)
+
+```sh
+cd /root/tv-audio-cast
+# edit CTID / storage / template name in helper/pve-create-lxc.sh if needed
+sh helper/pve-create-lxc.sh
+```
+
+Then push the helper files into the container and run the installer:
+
+```sh
+for f in helper/setup-helper.sh helper/tv-cast-hls.service helper/nginx-tv-cast.conf \
+         helper/castctl helper/tv-cast-ui.py helper/tv-cast-ui.service; do
+  pct push <CTID> "$f" "/root/$(basename "$f")"
+done
+pct exec <CTID> -- sh /root/setup-helper.sh
+```
+
+Give the LXC a **static IP / DHCP reservation** — the Chromecast fetches the
+HLS URL from it, and the TV pushes PCM to it.
+
+### 4. Install the TV daemon
+
+Edit `tv/70-tv-audio-cast`: set `HOST` (helper IP). `DEV` already points at
+`hw:0,10` — change it only if your discovery said otherwise.
+
+```sh
+scp /root/tv-audio-cast/tv/70-tv-audio-cast root@<TV_IP>:/var/lib/webosbrew/init.d/70-tv-audio-cast
+ssh root@<TV_IP> 'chmod +x /var/lib/webosbrew/init.d/70-tv-audio-cast'
+# start now (also auto-starts at boot):
+ssh root@<TV_IP> '/var/lib/webosbrew/init.d/70-tv-audio-cast &'
+```
+
+Sanity-check the pipe from the helper (should show HLS segments growing):
+
+```sh
+pct exec <CTID> -- ls -la /srv/tv-cast/hls
+pct exec <CTID> -- journalctl -u tv-cast-hls -n 20
+```
+
+### 5. Cast
+
+Edit `helper/castctl` (in the LXC: `/usr/local/bin/castctl`) — set `HELPER_IP`
+and `DEVICE` (the Chromecast's name as shown by `go-chromecast ls`), then:
+
+```sh
+castctl start     # ffmpeg up + Chromecast loads the HLS stream
+castctl volume 0.4
+castctl status
+castctl stop
+```
+
+**Or use the web UI** — the installer already runs it: open
+`http://<helper-ip>:8081` on any device in your LAN. It has Cast/Stop buttons,
+a volume slider, the TV-speaker mute toggle, and a live status pane with an
+estimated end-to-end latency. It's LAN-only with no auth — only expose it on a
+trusted network.
+
+Default behaviour is **multiroom**: TV speakers keep playing while the
+Chromecast plays too (the capture tap doesn't interrupt playback). For
+cast-only mode, mute the TV:
+
+```sh
+ssh root@<TV_IP> "luna-send -f -n 1 luna://com.webos.service.apiadapter/audio/setMute '{\"mute\":true}'"
+# unmute: {"mute":false}
+```
+
+(Glasshouse found `com.webos.audio/setMuted` does *not* mute; this apiadapter
+call is the one that really does.)
+`castctl` has a `tv-mute on|off` shortcut if you set `TV_HOST`.
+
+## Tuning & troubleshooting
+
+- **Latency down**: in the LXC, edit `/etc/systemd/system/tv-cast-hls.service`:
+  `-hls_time 1 -hls_list_size 3` (~4–6 s), then
+  `systemctl daemon-reload && systemctl restart tv-cast-hls`. Chromecast needs
+  a couple of segments before it starts; too few = stalls. 2 s / 4 segments is
+  the safe starting point if it stutters.
+- **eARC check**: with sound routed to your soundbar, record 3 s
+  (`arecord -D hw:0,10 -f S16_LE -c 2 -r 48000 -t wav -d 3 /tmp/eartest.wav`)
+  and listen — should carry the mix regardless of output routing.
+- **Wrong tap / silence**: re-run `tv/discover.sh`; device numbers differ per SoC.
+- **Chromecast not found**: `go-chromecast ls` on the helper. mDNS must cross
+  your VLANs — if not, use `go-chromecast -a <ip> -p 8009` and give the
+  Chromecast a static IP.
+- **TV reconnects**: the TV loop and the ffmpeg unit both auto-restart; the
+  HLS playlist is a sliding window, so the Chromecast keeps playing through
+  brief dropouts.
+
+## Phase 2 (later, optional) — low-latency path
+
+Register a custom Cast receiver (Web Audio API consuming PCM chunks over a
+WebSocket served by the helper; ~$5 one-time Cast SDK Console fee) to get to
+~1–3 s — usable for casual video. Same TV capture, same helper, different
+receiver.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
