@@ -14,7 +14,9 @@ DEVICE="Chromecast Audio"       # <-- EDIT: as shown by `go-chromecast ls`
 STREAM_URL="http://${HELPER_IP}:8080/tv.m3u8"
 TV_HOST=""                      # <-- optional: TV IP for tv-mute (ssh root@$TV_HOST must work keyless)
 
-gc() { go-chromecast -n "$DEVICE" "$@"; }   # function: device names with spaces stay intact
+GCBIN="$(command -v go-chromecast 2>/dev/null || true)"
+[ -n "$GCBIN" ] || GCBIN=/usr/local/bin/go-chromecast
+gc() { "$GCBIN" -n "$DEVICE" "$@"; }   # function: device names with spaces stay intact
 
 case "$1" in
   start)

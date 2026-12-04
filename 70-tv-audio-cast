@@ -1,0 +1,29 @@
+#!/bin/sh
+# tv-audio-cast — stream the live TV audio mix to the helper box.
+#
+# Install (rooted TV with Homebrew Channel):
+#   scp 70-tv-audio-cast root@<TV_IP>:/var/lib/webosbrew/init.d/70-tv-audio-cast
+#   ssh root@<TV_IP> 'chmod +x /var/lib/webosbrew/init.d/70-tv-audio-cast'
+# Runs at boot via Homebrew Channel's init.d; start manually with:
+#   ssh root@<TV_IP> '/var/lib/webosbrew/init.d/70-tv-audio-cast &'
+#
+# busybox-ash compatible. No dependencies beyond arecord + nc (both present).
+
+HOST="192.168.1.113"
+PORT="48000"
+DEV="hw:0,10"           # lg115x card: first capture device = the full mix (apps + HDMI).
+                         # Verified by Glasshouse (audiolevels.js) on webOS 25 and by
+                         # discover.sh on this TV (ratio 0.98). hw:0,12-15 also carry
+                         # audio; card 1 (hw:1,x) is mic/feedback — never use.
+RATE="48000"
+LOG="/tmp/tv-audio-cast.log"
+
+echo "tv-audio-cast: start, $DEV -> $HOST:$PORT ($(date))" >> "$LOG"
+
+while true; do
+  # -t raw: interleaved S16_LE stereo @ 48 kHz -> stdout | nc -> TCP.
+  # When the helper (or pipe) drops, arecord dies on SIGPIPE and we retry.
+  arecord -D "$DEV" -q -f S16_LE -c 2 -r "$RATE" -t raw - 2>>"$LOG" | nc "$HOST" "$PORT"
+  echo "tv-audio-cast: pipe ended ($(date)), retry in 3s" >> "$LOG"
+  sleep 3
+done
