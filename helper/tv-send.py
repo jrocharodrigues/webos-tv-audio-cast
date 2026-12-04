@@ -18,12 +18,15 @@ Commands:
 """
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 
 import pychromecast
 
 CFG = "/etc/tv-cast-send.json"
+GCBIN = "/usr/local/bin/go-chromecast"
 
 def load_cfg():
     try:
@@ -142,23 +145,37 @@ def main():
         cast.set_volume_muted(on)
         print(json.dumps({"ok": True, "action": "mute", "muted": on}))
     elif cmd == "status":
-        # The media namespace only exists while a receiver session is active;
-        # when idle (or right after quit_app) it raises — report idle instead.
-        state = "idle"
-        title = None
+        # pychromecast's media-status reporting is unreliable on Chromecast
+        # Audio (stays UNKNOWN/empty even while playing). go-chromecast reads
+        # the receiver state reliably — it showed PLAYING correctly from day 1.
+        host = cfg.get("host") or cached_host()
+        if not host:
+            print(json.dumps({"state": "unknown", "title": None,
+                              "volume": None, "muted": None,
+                              "error": "no device host known yet"}))
+            return 0
         try:
-            cast.media_controller.update_status()
-            st = mc.status
-            if st is not None:
-                state = str(st.player_state)
-                title = st.title
-        except Exception:
-            pass
+            out = subprocess.run([GCBIN, "-a", host, "-p", "8009", "status"],
+                                 capture_output=True, text=True, timeout=15)
+            text = (out.stdout or "") + (out.stderr or "")
+        except Exception as e:
+            print(json.dumps({"state": "unknown", "title": None,
+                              "volume": None, "muted": None,
+                              "error": "status read failed: %s" % e}))
+            return 0
+        m = re.search(r"\(([A-Z_]+)\)", text)
+        state = m.group(1) if m else "idle"
+        title = None
+        u = re.search(r"\[([^\]]+)\]", text)
+        if u:
+            title = u.group(1)
+        vol = re.search(r"volume=([0-9.]+)", text)
+        mut = re.search(r"muted=(true|false)", text)
         print(json.dumps({
             "state": state,
             "title": title,
-            "volume": round(cast.status.volume_level, 2) if cast.status else None,
-            "muted": bool(cast.status.volume_muted) if cast.status else None,
+            "volume": float(vol.group(1)) if vol else None,
+            "muted": mut.group(1) == "true" if mut else None,
         }))
     else:
         print("unknown command %r" % cmd)

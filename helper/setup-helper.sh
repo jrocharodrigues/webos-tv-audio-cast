@@ -37,6 +37,15 @@ python3 -c "import pychromecast; print('    pychromecast ok')" 2>/dev/null || {
 }
 python3 -c "import pychromecast" || { echo "ERROR: pychromecast is not importable"; exit 1; }
 
+echo "==> go-chromecast (reliable status readout for the UI/CLI)"
+cd /tmp
+curl -fsSLo gc.tar.gz \
+  https://github.com/vishen/go-chromecast/releases/download/v0.3.4/go-chromecast_Linux_x86_64.tar.gz
+tar xzf gc.tar.gz
+install -m 0755 go-chromecast /usr/local/bin/go-chromecast
+ln -sf /usr/local/bin/go-chromecast /usr/bin/go-chromecast
+rm -f gc.tar.gz go-chromecast
+
 echo "==> project files"
 fetch helper/tv-cast-hls.service   tv-cast-hls.service
 fetch helper/tv-cast-mp3.service   tv-cast-mp3.service
