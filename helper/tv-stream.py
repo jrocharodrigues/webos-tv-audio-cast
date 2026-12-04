@@ -67,6 +67,16 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def do_HEAD(self):
+        if self.path.startswith("/live"):
+            self.send_response(200)
+            self.send_header("Content-Type", CTYPE)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+        else:
+            self.send_response(404)
+            self.end_headers()
+
     def do_GET(self):
         if self.path.startswith("/live"):
             # endless chunked stream of the growing file; restart cleanly
