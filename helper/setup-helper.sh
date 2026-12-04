@@ -11,7 +11,6 @@ HELPER_IP="${HELPER_IP:-}"
 CAST_DEVICE="${CAST_DEVICE:-}"
 
 fetch() { # fetch <repo-relative path> <dest>
-  if [ -f "/root/$2" ]; then echo "using existing /root/$2"; return; fi
   echo "fetching $1"
   curl -fsSL "$BASE_URL/$1" -o "/root/$2"
 }
