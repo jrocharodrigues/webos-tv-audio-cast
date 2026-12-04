@@ -14,26 +14,26 @@ DEVICE="Chromecast Audio"       # <-- EDIT: as shown by `go-chromecast ls`
 STREAM_URL="http://${HELPER_IP}:8080/tv.m3u8"
 TV_HOST=""                      # <-- optional: TV IP for tv-mute (ssh root@$TV_HOST must work keyless)
 
-GC="go-chromecast -n $DEVICE"
+gc() { go-chromecast -n "$DEVICE" "$@"; }   # function: device names with spaces stay intact
 
 case "$1" in
   start)
     systemctl start tv-cast-hls
     echo "segmenter starting..."
     sleep 1
-    $GC load "$STREAM_URL" -c application/x-mpegURL --transcode=false --detach
+    gc load "$STREAM_URL" -c application/x-mpegURL --transcode=false --detach
     echo "casting $STREAM_URL"
     ;;
   stop)
-    $GC stop
+    gc stop
     systemctl stop tv-cast-hls
     echo "stopped"
     ;;
   volume)
-    $GC volume "$2"
+    gc volume "$2"
     ;;
   status)
-    $GC status
+    gc status
     systemctl is-active tv-cast-hls
     ;;
   tv-mute)

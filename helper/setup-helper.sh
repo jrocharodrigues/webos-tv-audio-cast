@@ -1,11 +1,24 @@
 #!/bin/sh
-# Run INSIDE the helper LXC: sh /root/setup-helper.sh
-# Installs ffmpeg + nginx + go-chromecast and the tv-cast-hls service.
+# Run INSIDE the helper LXC (installed by install.sh, or manually):
+#   env HELPER_IP=192.168.1.50 CAST_DEVICE="Living Room Speaker" bash setup-helper.sh
+# Installs ffmpeg + nginx + go-chromecast + the tv-cast services, and writes
+# HELPER_IP / CAST_DEVICE into /usr/local/bin/castctl.
+# Companion files are fetched from the repo when not already present in /root.
 set -e
+
+BASE_URL="${BASE_URL:-https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main}"
+HELPER_IP="${HELPER_IP:-}"
+CAST_DEVICE="${CAST_DEVICE:-}"
+
+fetch() { # fetch <repo-relative path> <dest>
+  if [ -f "/root/$2" ]; then echo "using existing /root/$2"; return; fi
+  echo "fetching $1"
+  curl -fsSL "$BASE_URL/$1" -o "/root/$2"
+}
 
 echo "==> packages"
 apt-get update -qq
-apt-get install -y -qq ffmpeg nginx curl ca-certificates python3
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nginx curl ca-certificates python3
 
 echo "==> go-chromecast (sender)"
 cd /tmp
@@ -14,6 +27,20 @@ curl -fsSLo gc.tar.gz \
 tar xzf gc.tar.gz
 install -m 0755 go-chromecast /usr/local/bin/go-chromecast
 rm -f gc.tar.gz go-chromecast
+
+echo "==> project files"
+fetch helper/tv-cast-hls.service   tv-cast-hls.service
+fetch helper/nginx-tv-cast.conf    nginx-tv-cast.conf
+fetch helper/castctl               castctl
+fetch helper/tv-cast-ui.py         tv-cast-ui.py
+fetch helper/tv-cast-ui.service    tv-cast-ui.service
+
+if [ -n "$HELPER_IP" ]; then
+  sed -i "s|^HELPER_IP=.*|HELPER_IP=\"$HELPER_IP\"|" /root/castctl
+fi
+if [ -n "$CAST_DEVICE" ]; then
+  sed -i "s|^DEVICE=.*|DEVICE=\"$CAST_DEVICE\"|" /root/castctl
+fi
 
 echo "==> hls dir + services"
 mkdir -p /srv/tv-cast/hls
@@ -28,13 +55,12 @@ systemctl daemon-reload
 systemctl enable --now tv-cast-hls
 
 install -m 0755 /root/castctl /usr/local/bin/castctl
-
-echo "==> web UI (port 8081)"
 install -m 0755 /root/tv-cast-ui.py /usr/local/bin/tv-cast-ui.py
 install -m 0644 /root/tv-cast-ui.service /etc/systemd/system/tv-cast-ui.service
 systemctl daemon-reload
 systemctl enable --now tv-cast-ui
 
-echo "==> done. Edit /usr/local/bin/castctl (HELPER_IP, DEVICE), then: castctl start"
-echo "    Web UI: http://<helper-ip>:8081"
+echo "==> done"
+echo "    Web UI:   http://$(hostname -I | awk '{print $1}'):8081"
+echo "    castctl:  start | stop | volume 0.4 | status | tv-mute on|off"
 systemctl is-active tv-cast-hls nginx tv-cast-ui

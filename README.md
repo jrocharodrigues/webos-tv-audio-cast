@@ -31,6 +31,7 @@ WebSocket) can get this to ~1–3 s.
 
 | File | Where it runs | Role |
 |---|---|---|
+| [install.sh](install.sh) | Proxmox host | **One-command installer** (community-scripts style): LXC + full config, optional TV deploy |
 | [tv/discover.sh](tv/discover.sh) | TV (SSH) | Finds which ALSA capture device taps the live mix |
 | [tv/70-tv-audio-cast](tv/70-tv-audio-cast) | TV (root, boot daemon) | `arecord → nc`, pushes raw PCM to the helper |
 | [helper/pve-create-lxc.sh](helper/pve-create-lxc.sh) | Proxmox host | Creates the Debian 12 helper LXC |
@@ -47,7 +48,45 @@ WebSocket) can get this to ~1–3 s.
 - Chromecast Audio on the same LAN as the helper
 - IPs you control: the helper's (static or DHCP reservation) and the TV's
 
-## Setup
+## Setup — one command
+
+Run this **on the Proxmox host, as root**:
+
+```sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/install.sh)"
+```
+
+It downloads the Debian LXC template if needed, creates the helper container,
+and installs and configures everything inside it (ffmpeg → HLS, nginx,
+go-chromecast, web UI, `castctl`). The TV daemon is a separate step — see
+[Install the TV daemon](#4-install-the-tv-daemon) below.
+
+Settings via environment variables (all optional):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTID` | `8100` | Container ID |
+| `STORAGE` | `local-lvm` | Proxmox storage for the CT disk |
+| `BRIDGE` | `vmbr0` | Network bridge |
+| `STATIC_IP` | *(dhcp)* | Static IP/CIDR for the LXC — **recommended** (`192.168.1.50/24`) |
+| `GATEWAY` | — | Required with `STATIC_IP` |
+| `CAST_DEVICE` | `Chromecast Audio` | Your device's cast name (see `go-chromecast ls`) |
+| `MEMORY` / `CORES` | `512` / `1` | Container resources |
+| `TEMPLATE` | `debian-12-standard_12.7-1_amd64.tar.zst` | LXC template (auto-downloaded if missing) |
+
+Example — static IP and a real cast name:
+
+```sh
+STATIC_IP=192.168.1.50/24 GATEWAY=192.168.1.1 \
+CAST_DEVICE="Living Room Speaker" \
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/install.sh)"
+```
+
+Then play something on the TV and hit **Cast** in the web UI at
+`http://<helper-ip>:8081`, or run `pct exec 8100 -- castctl start`.
+
+Everything below is the manual, step-by-step equivalent of that script (plus
+the optional discovery step).
 
 ### 1. Get the repo onto your Proxmox host
 
