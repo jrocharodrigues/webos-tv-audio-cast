@@ -14,6 +14,8 @@ DEVICE="Chromecast Audio"       # <-- EDIT: as shown by `go-chromecast ls`
 CAST_ADDR="${CAST_ADDR:-}"      # <-- optional: pin the device by IP to skip mDNS discovery
                                 #     (use when the container can't see cast mDNS)
 STREAM_URL="http://${HELPER_IP}:8080/tv.m3u8"
+STREAM_CT="${STREAM_CT:-application/x-mpegURL}"   # content-type for the load;
+                                # plan B (MP3 endpoint): STREAM_CT=audio/mpeg + STREAM_URL=http://.../live.mp3
 TV_HOST=""                      # <-- optional: TV IP for tv-mute (ssh root@$TV_HOST must work keyless)
 
 GCBIN="$(command -v go-chromecast 2>/dev/null || true)"
@@ -29,7 +31,7 @@ case "$1" in
     systemctl start tv-cast-hls
     echo "segmenter starting..."
     sleep 1
-    gc load "$STREAM_URL" -c application/x-mpegURL --transcode=false --detach
+    gc load "$STREAM_URL" -c "$STREAM_CT" --transcode=false --detach
     echo "casting $STREAM_URL"
     ;;
   stop)

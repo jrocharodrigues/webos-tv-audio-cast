@@ -1,0 +1,18 @@
+[Unit]
+Description=TV audio -> progressive MP3 (raw PCM TCP in, endless MP3 out)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Plan B: audio-only Cast devices (Chromecast Audio, Nest speakers) don't
+# decode HLS in the Default Media Receiver. This writes an endless MP3 that
+# grows at /srv/tv-cast/hls/live.mp3; nginx serves it and the Cast device
+# plays it as a progressive stream. No sliding window: if the TV drops, the
+# stream ends and the cast needs a re-start (castctl start).
+ExecStart=/usr/bin/ffmpeg -hide_banner -loglevel warning -f s16le -ar 48000 -ac 2 -i tcp://0.0.0.0:48000?listen=1 -c:a libmp3lame -b:a 160k -flush_packets 1 -f mp3 /srv/tv-cast/hls/live.mp3
+
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
