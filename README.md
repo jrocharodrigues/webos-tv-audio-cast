@@ -14,7 +14,7 @@ Verified working on an LG OLED (firmware 43.x, webOS 25 era) with the
 ┌───────────── TV (rooted webOS) ─────────────┐        ┌───────────── Helper (Proxmox LXC) ─────────────────────┐        ┌───────────────┐
 │  arecord -D hw:0,10 ──►  busybox nc        │        │  ffmpeg (tcp://:48000, s16le→mp3, growing file)          │        │ Chromecast    │
 │  (taps live mix)       raw PCM over TCP ───┼───────►│  tv-stream.py (chunked endless HTTP :8082)              │        │ Audio         │
-│  + foreground appId ──► nc :8083 ──────────┼───────►│  tv-send.py (pychromecast: name discovery, metadata) ────┼───────►│ (pulls stream)│
+│                                             │        │  tv-send.py (pychromecast: name discovery, metadata) ────┼───────►│ (pulls stream)│
 └─────────────────────────────────────────────┘        └──────────────────────────────────────────────────────────┘        └───────────────┘
 ```
 
@@ -41,10 +41,10 @@ WebSocket) can get this to ~1–3 s.
 |---|---|---|
 | [install.sh](install.sh) | Proxmox host | **One-command installer** (community-scripts style): LXC + full config |
 | [tv/discover.sh](tv/discover.sh) | TV (SSH) | Finds which ALSA capture device taps the live mix |
-| [tv/70-tv-audio-cast](tv/70-tv-audio-cast) | TV (root, boot daemon) | `arecord → nc` (raw PCM) + pushes the foreground appId for "now playing" |
+| [tv/70-tv-audio-cast](tv/70-tv-audio-cast) | TV (root, boot daemon) | `arecord → nc` (raw PCM) |
 | [helper/setup-helper.sh](helper/setup-helper.sh) | inside the LXC | Installs ffmpeg, pychromecast, stream server, web UI |
 | [helper/tv-cast-mp3.service](helper/tv-cast-mp3.service) | LXC (systemd) | `ffmpeg tcp://:48000 → mp3` growing file (one conversion) |
-| [helper/tv-stream.py](helper/tv-stream.py) + [tv-stream.service](helper/tv-stream.service) | LXC (systemd) | Chunked endless stream on :8082 + "now playing" state on :8083 |
+| [helper/tv-stream.py](helper/tv-stream.py) + [tv-stream.service](helper/tv-stream.service) | LXC (systemd) | Chunked endless stream on :8082 |
 | [helper/tv-send.py](helper/tv-send.py) | LXC | pychromecast sender: name discovery, volume, mute, **metadata** |
 | [helper/castctl](helper/castctl) | LXC | `start / stop / status / volume / mute` CLI wrapper |
 | [helper/tv-cast-ui.py](helper/tv-cast-ui.py) + [tv-cast-ui.service](helper/tv-cast-ui.service) | LXC (systemd) | Web UI on :8081 (state, volume, mute, feedback) |
@@ -225,9 +225,9 @@ pct exec <CTID> -- env CAST_MODE=mp3 HELPER_IP=<helper-ip> CAST_DEVICE="Boom Box
 pct exec <CTID> -- castctl start
 ```
 
-`CAST_ADDR=<ip>` optionally pins the device; otherwise `tv-send.py` discovers
-it by name (mDNS). Metadata ("now playing") is pushed by the TV daemon every
-10 s and shown on the device and the web UI.
+`CAST_ADDR=<ip>` optionally pins the device as a fallback; `tv-send.py`
+discovers it by name (mDNS) first. Metadata on the device is just the TV's
+name — set `TV_NAME="OLED42C34LA"` (default `LG TV`).
 
 ## Tuning & troubleshooting
 

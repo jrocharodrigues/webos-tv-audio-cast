@@ -19,6 +19,7 @@ HELPER_IP="${HELPER_IP:-}"
 CAST_DEVICE="${CAST_DEVICE:-Chromecast Audio}"
 CAST_ADDR="${CAST_ADDR:-}"
 CAST_MODE="${CAST_MODE:-mp3}"
+TV_NAME="${TV_NAME:-LG TV}"
 
 fetch() { # fetch <repo-relative path> <dest>
   echo "fetching $1"
@@ -49,8 +50,8 @@ if [ "$CAST_MODE" = "hls" ]; then
 else
   URL="http://$HELPER_IP:8082/live.mp3"; CT="audio/mpeg"; SEG="tv-cast-mp3"
 fi
-printf '{"device": "%s", "host": %s, "url": "%s", "ctype": "%s"}\n' \
-  "$CAST_DEVICE" "$( [ -n "$CAST_ADDR" ] && printf '"%s"' "$CAST_ADDR" || printf 'null' )" "$URL" "$CT" \
+printf '{"device": "%s", "host": %s, "url": "%s", "ctype": "%s", "tv_name": "%s"}\n' \
+  "$CAST_DEVICE" "$( [ -n "$CAST_ADDR" ] && printf '"%s"' "$CAST_ADDR" || printf 'null' )" "$URL" "$CT" "$TV_NAME" \
   > /etc/tv-cast-send.json
 sed -i "s|^SEG_UNIT=.*|SEG_UNIT=\"$SEG\"|" /root/castctl
 

@@ -3,19 +3,18 @@
 
 Config: /etc/tv-cast-send.json
   {"device": "Boom Box", "host": null, "url": "http://192.168.1.113:8082/live.mp3",
-   "ctype": "audio/mpeg"}
+   "ctype": "audio/mpeg", "tv_name": "LG TV"}
 
 Discovery: by friendly name first (mDNS via zeroconf), falling back to the
 pinned "host" when discovery can't see the device (some LXC bridges block
-multicast). Metadata title comes from /srv/tv-cast/now.json (pushed by the
-TV daemon with the foreground app/input).
+multicast). Metadata shown on the device is just the TV's name (tv_name).
 
 Commands:
   tv-send start            start casting the configured stream
   tv-send stop
   tv-send volume 0.4       set device volume 0.0-1.0
   tv-send mute on|off
-  tv-send status           JSON: state/title/volume/muted/now
+  tv-send status           JSON: state/title/volume/muted
 """
 import json
 import os
@@ -25,7 +24,6 @@ import time
 import pychromecast
 
 CFG = "/etc/tv-cast-send.json"
-STATE = "/srv/tv-cast/now.json"
 
 def load_cfg():
     try:
@@ -34,12 +32,8 @@ def load_cfg():
     except Exception:
         return {}
 
-def now_title():
-    try:
-        with open(STATE) as f:
-            return json.load(f).get("title", "TV Audio")
-    except Exception:
-        return "TV Audio"
+def tv_name(cfg):
+    return cfg.get("tv_name") or "LG TV"
 
 HOST_CACHE = "/srv/tv-cast/cast-host.cache"
 CACHE_TTL = 900  # 15 min — refresh on every "start"
@@ -109,12 +103,12 @@ def main():
     mc = cast.media_controller
 
     if cmd == "start":
-        title = now_title()
+        title = tv_name(cfg)
         mc.play_media(
             cfg["url"],
             cfg.get("ctype", "audio/mpeg"),
             title=title,
-            metadata={"metadataType": 3, "title": title, "artist": "LG TV"},
+            metadata={"metadataType": 3, "title": title},
         )
         mc.block_until_active(timeout=10)
         print(json.dumps({"ok": True, "action": "start", "title": title, "url": cfg["url"]}))
@@ -137,7 +131,6 @@ def main():
             "title": st.title if st else None,
             "volume": round(cast.status.volume_level, 2) if cast.status else None,
             "muted": bool(cast.status.volume_muted) if cast.status else None,
-            "now": now_title(),
         }))
     else:
         print("unknown command %r" % cmd)

@@ -42,7 +42,6 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <h1><span id="dot" class="dot"></span> TV → Chromecast</h1>
 <div class="card">
  <div><span id="badge" class="badge">…</span> <span id="title" class="dim">checking…</span></div>
- <div class="dim" style="margin-top:.5rem" id="meta"></div>
 </div>
 <div class="card">
  <button id="start">▶ Cast</button>
@@ -87,10 +86,9 @@ async function refresh(){
  const s=await api('status');
  $('dot').className='dot'+(s.state==='PLAYING'?' playing':'');
  $('badge').textContent=s.state||'unknown';$('badge').className='badge'+(s.state==='PLAYING'?' playing':'');
- $('title').textContent=(s.state==='PLAYING'&&s.title)?s.title:(s.now||'');
+ $('title').textContent=(s.state==='PLAYING'&&s.title)?s.title:'—';
  $('mute').textContent=s.muted?'Unmute device':'Mute device';
  if(s.volume!==null&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=(+s.volume).toFixed(2);}
- $('meta').textContent='Now on TV: '+(s.now||'—');
  $('latency').textContent=s.age!=null?('~'+s.age+'s behind live'):'';
  $('status').textContent=[ 'encoder: '+(s.service||'?'), 'device: '+(s.state||'?'),
    'volume: '+(s.volume!=null?s.volume.toFixed(2):'?')+(s.muted?' (muted)':''),
