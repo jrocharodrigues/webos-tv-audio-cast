@@ -21,8 +21,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg nginx curl ca-certi
 
 echo "==> icecast (for audio-only Cast devices: Chromecast Audio / Nest)"
 sed -i 's|<source-password>[^<]*</source-password>|<source-password>tvcast</source-password>|; s|<relay-password>[^<]*</relay-password>|<relay-password>tvcast</relay-password>|; s|<burst-size>[0-9]*</burst-size>|<burst-size>32768</burst-size>|' /etc/icecast2/icecast.xml
-sed -i 's|^ENABLE=.*|ENABLE=true|' /etc/default/icecast2
-systemctl enable --now icecast2
+systemctl disable icecast2 2>/dev/null || true   # don't use the LSB unit
 
 echo "==> go-chromecast (sender)"
 cd /tmp
@@ -35,6 +34,7 @@ rm -f gc.tar.gz go-chromecast
 echo "==> project files"
 fetch helper/tv-cast-hls.service   tv-cast-hls.service
 fetch helper/tv-cast-mp3.service   tv-cast-mp3.service
+fetch helper/tv-cast-icecast.service tv-cast-icecast.service
 fetch helper/nginx-tv-cast.conf    nginx-tv-cast.conf
 fetch helper/castctl               castctl
 fetch helper/tv-cast-ui.py         tv-cast-ui.py
@@ -61,6 +61,7 @@ mkdir -p /srv/tv-cast/hls
 passwd -l root >/dev/null 2>&1 || true
 install -m 0644 /root/tv-cast-hls.service /etc/systemd/system/tv-cast-hls.service
 install -m 0644 /root/tv-cast-mp3.service /etc/systemd/system/tv-cast-mp3.service
+install -m 0644 /root/tv-cast-icecast.service /etc/systemd/system/tv-cast-icecast.service
 install -m 0644 /root/nginx-tv-cast.conf /etc/nginx/sites-available/tv-cast
 ln -sf ../sites-available/tv-cast /etc/nginx/sites-enabled/tv-cast
 rm -f /etc/nginx/sites-enabled/default
@@ -68,6 +69,7 @@ rm -f /etc/nginx/sites-enabled/default
 nginx -t
 systemctl reload nginx
 systemctl daemon-reload
+systemctl enable --now tv-cast-icecast
 if [ "$CAST_MODE" = "mp3" ]; then
   systemctl disable tv-cast-hls 2>/dev/null || true
   systemctl enable --now tv-cast-mp3

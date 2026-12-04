@@ -1,0 +1,15 @@
+[Unit]
+Description=Icecast streaming server (TV audio mount)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Run the binary directly: Debian's SysV init script can silently decline to
+# start (ENABLE handling), which left the mount dead and ffmpeg refused.
+# Icecast drops privileges itself via <changeowner> in its config.
+ExecStart=/usr/bin/icecast2 -c /etc/icecast2/icecast.xml
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
