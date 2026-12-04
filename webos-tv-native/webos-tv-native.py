@@ -238,8 +238,11 @@ def cast_start():
     if not cfg.get("device"):
         return
     url = "http://%s:%d/live.wav" % (host_ip(), PORT)
+    with _source_lock:
+        src = _source
     try:
-        run_gc(["load", url, "-c", "audio/wav", "--transcode=false", "--detach"],
+        run_gc(["load", url, "-c", "audio/wav", "--transcode=false", "--detach",
+                "--title", src, "--artist", tv_name()],
                timeout=25, device=cfg["device"])
     except Exception as e:
         print("power: auto-start failed:", e)
@@ -513,11 +516,14 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "action": "start",
                                        "error": "select a cast target first"}, 400)
                 url = "http://%s:%d/live.wav" % (host_ip(), PORT)
+                with _source_lock:
+                    src = _source
                 text = run_gc(["load", url, "-c", "audio/wav",
-                               "--transcode=false", "--detach"], timeout=25)
+                               "--transcode=false", "--detach",
+                               "--title", src, "--artist", tv_name()], timeout=25)
                 ok = "error" not in text.lower()
                 return self._json({"ok": ok, "action": "start",
-                                   "title": tv_name(), "url": url,
+                                   "title": tv_name(), "source": src, "url": url,
                                    "out": text.strip()[-300:],
                                    "error": None if ok else text.strip()[-300:]})
             if name == "stop":
