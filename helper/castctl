@@ -26,9 +26,11 @@ else
   gc() { "$GCBIN" -n "$DEVICE" "$@"; }              # by name: mDNS discovery
 fi
 
+SEG_UNIT="${SEG_UNIT:-tv-cast-hls}"   # segmenter systemd unit (tv-cast-mp3 for plan B)
+
 case "$1" in
   start)
-    systemctl start tv-cast-hls
+    systemctl start "$SEG_UNIT"
     echo "segmenter starting..."
     sleep 1
     gc load "$STREAM_URL" -c "$STREAM_CT" --transcode=false --detach
@@ -36,7 +38,7 @@ case "$1" in
     ;;
   stop)
     gc stop
-    systemctl stop tv-cast-hls
+    systemctl stop "$SEG_UNIT"
     echo "stopped"
     ;;
   volume)
@@ -44,7 +46,7 @@ case "$1" in
     ;;
   status)
     gc status
-    systemctl is-active tv-cast-hls
+    systemctl is-active "$SEG_UNIT"
     ;;
   tv-mute)
     [ -n "$TV_HOST" ] || { echo "set TV_HOST in castctl first"; exit 1; }
