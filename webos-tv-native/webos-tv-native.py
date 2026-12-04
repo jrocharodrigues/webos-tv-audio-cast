@@ -184,6 +184,51 @@ def gc_select(name):
     os.replace(tmp, CFG)
     return {"ok": True, "action": "select", "target": name}
 
+# --- foreground app: "now playing" source (persistent luna subscription) --------
+APP_NAMES = {
+    "com.webos.app.livetv": "Live TV",
+    "com.webos.app.hdmi1": "HDMI 1",
+    "com.webos.app.hdmi2": "HDMI 2",
+    "com.webos.app.hdmi3": "HDMI 3",
+    "com.webos.app.hdmi4": "HDMI 4",
+    "youtube.leanback.v4": "YouTube",
+    "com.spotify.tv.app": "Spotify",
+    "com.webos.app.netflix": "Netflix",
+    "com.webos.app.amazon": "Prime Video",
+    "com.webos.app.apple": "Apple TV",
+    "com.webos.app.discoveryplus": "Discovery+",
+}
+
+def friendly_app(appid):
+    if not appid:
+        return "TV Audio"
+    for prefix, name in APP_NAMES.items():
+        if appid.startswith(prefix):
+            return name
+    return appid.split(".")[-1]
+
+_source_lock = threading.Lock()
+_source = "TV Audio"
+
+def source_watch():
+    global _source
+    cmd = ["luna-send", "-i",
+           "luna://com.webos.service.applicationManager/getForegroundAppInfo",
+           '{"subscribe":true}']
+    while True:
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            for line in proc.stdout:
+                m = re.search(r'"appId"\s*:\s*"([^"]+)"', line.strip())
+                if m:
+                    with _source_lock:
+                        _source = friendly_app(m.group(1))
+                    print("source:", _source)
+        except Exception as e:
+            print("source: subscription error:", e)
+        time.sleep(5)
+
 # --- TV power state: event-driven (persistent luna subscription) -----------------
 # No polling: one long-lived luna-send subscription pushes power-change events;
 # we react the moment the TV leaves Active (auto-stop) and on wake (auto-start
@@ -369,7 +414,7 @@ async function refresh(){
  lastStatus=s;
  setState(s);
  $('nowTitle').textContent=(s.state==='PLAYING'&&s.title)?s.title:(s.state==='idle'?'Ready':'Connecting…');
- $('nowSub').textContent=s.state==='idle'?'Nothing playing':'Streaming TV audio to the device';
+ $('nowSub').textContent=s.state==='idle'?'Nothing playing':('Now: '+(s.source||'TV')+' · streaming to the device');
  $('mute').textContent=s.muted?'Unmute':'Mute';
  if(typeof s.volume==='number'&&!isNaN(s.volume)&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=s.volume.toFixed(2);}
  $('encChip').textContent=s.capture?'capture: running':'capture: restarting';
@@ -452,6 +497,8 @@ class H(BaseHTTPRequestHandler):
                 else:
                     s = gc_status()
                 s["capture"] = _running
+                with _source_lock:
+                    s["source"] = _source
                 s["url"] = "http://%s:%d/live.wav" % (host_ip(), PORT)
                 return self._json(s)
             if name == "targets":
@@ -497,6 +544,7 @@ if __name__ == "__main__":
     os.makedirs(DIR, exist_ok=True)
     threading.Thread(target=capture_loop, daemon=True).start()
     threading.Thread(target=power_watch, daemon=True).start()
+    threading.Thread(target=source_watch, daemon=True).start()
     print("webos-tv-native: arecord %s -> :%d/live.wav, UI on /, sender %s"
           % (DEV, PORT, GCBIN))
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

@@ -19,6 +19,7 @@
 </style></head><body><div class="wrap">
  <h1>webOS TV → Cast</h1>
  <div><span id="badge" class="badge">…</span> <span id="title" class="dim" style="font-size:1.3rem;margin-left:1rem"></span></div>
+ <div id="now" class="dim" style="font-size:1.5rem;margin-top:.6rem"></div>
  <div class="row">
   <button class="btn" id="tprev">◀</button>
   <div id="target" class="dim">…</div>
@@ -51,6 +52,7 @@ async function refresh(){
  t.textContent=current==='start'?'▶ Cast':'■ Stop';
  t.className='btn cast'+(current==='start'?'':' playing');
  $('title').textContent=(st.state==='PLAYING'&&st.title)?st.title:'';
+ $('now').textContent=(st.state==='PLAYING')?('Now: '+(st.source||'TV')):'';
  $('mute').textContent=st.muted?'Unmute':'Mute';
  if(!$('status').textContent)toast('');
 }
