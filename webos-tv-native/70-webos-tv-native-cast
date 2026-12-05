@@ -1,11 +1,12 @@
 #!/bin/sh
 # webos-tv-native — the single authority for the helper process.
-#   boot (no args)  : start DELAYED and detached (15s) — never blocks or
-#                     races the TV's early boot (audio stack, luna bus)
+#   boot (no args)  : start DELAYED, fully detached (setsid, 15s) — never
+#                     blocks early boot and survives hook cleanup
 #   restart          : kill ANY existing instance, then start fresh now
 DIR=/home/root/webos-tv-cast
 LOG=/tmp/webos-tv-native-cast.log
 PIDFILE=/tmp/webos-tv-native-cast.pid
+echo "boot hook ran: $(date)" >> "$LOG"
 
 kill_all() {
   for d in /proc/[0-9]*; do
@@ -41,10 +42,7 @@ if [ "$1" = "restart" ]; then
   /usr/bin/python3 "$DIR/webos-tv-native.py" </dev/null >>"$LOG" 2>&1 &
   echo $! > "$PIDFILE"
 else
-  # boot: delayed + detached so early boot is never disturbed
-  ( sleep 15
-    echo $$ > "$PIDFILE"
-    exec /usr/bin/python3 "$DIR/webos-tv-native.py" </dev/null >>"$LOG" 2>&1
-  ) &
+  # boot: setsid + background — survives the hook runner's cleanup
+  setsid sh -c "sleep 15; echo \$\$ > '$PIDFILE'; exec /usr/bin/python3 '$DIR/webos-tv-native.py' </dev/null >>'$LOG' 2>&1" &
 fi
 exit 0
