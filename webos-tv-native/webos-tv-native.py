@@ -30,7 +30,7 @@ DEV = os.environ.get("TV_DEV", "hw:0,10")
 PORT = 8081
 RATE = 48000
 CHUNK = 65536
-KEEP = 96   # keep ~4s of chunks in the ring
+KEEP = 240  # keep ~80s of chunks in the ring (burst-fill for fast receiver start)
 
 def load_cfg():
     try:
@@ -462,21 +462,38 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             try:
                 self.wfile.write(wav_header(zero))
-                last = 0
+                # 1) burst the existing backlog at full speed so the receiver
+                #    crosses its ~12MB buffering threshold in seconds
                 with _lock:
-                    last = _seq
+                    backlog = [ _chunks[s] for s in sorted(_chunks) ]
+                for data in backlog:
+                    try:
+                        self.wfile.write(data)
+                    except (BrokenPipeError, ConnectionResetError):
+                        return
+                last = _seq
+                # 2) then pace delivery at real-time rate (48kHz stereo 16-bit)
+                start = time.time()
+                sent = 0
+                rate = RATE * 4
                 while True:
                     with _lock:
                         if _seq > last:
                             for s in range(last + 1, _seq + 1):
                                 data = _chunks.get(s)
-                                if data:
-                                    try:
-                                        self.wfile.write(data)
-                                    except (BrokenPipeError, ConnectionResetError):
-                                        return
+                                if not data:
+                                    continue
+                                try:
+                                    self.wfile.write(data)
+                                except (BrokenPipeError, ConnectionResetError):
+                                    return
+                                sent += len(data)
+                                target = start + sent / rate
+                                wait = target - time.time()
+                                if wait > 0:
+                                    time.sleep(wait)
                             last = _seq
-                    time.sleep(0.1)
+                    time.sleep(0.05)
             except Exception:
                 pass
         elif self.path.startswith("/api/"):
