@@ -23,8 +23,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$TV" ] || { echo "usage: sh install.sh <TV_IP> [--auto-start]"; exit 1; }
 
-echo "==> [1/2] TV app (the runtime installs into its directory)"
-sh "$HERE/webos-tv-app/install.sh" "$TV"
+echo "==> [1/2] TV app (native overlay — the runtime installs into its directory)"
+sh "$HERE/native-overlay/install.sh" "$TV"
 
 echo "==> [2/2] helper service (webos-tv-native)"
 sh "$HERE/webos-tv-native/install.sh" "$TV" $AUTO

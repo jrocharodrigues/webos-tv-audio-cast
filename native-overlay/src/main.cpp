@@ -1,7 +1,4 @@
-/* tvcast-overlay — native transparent overlay (v2, WIP)
- * Milestone 1: wl_webos_shell (official protocol, self-generated bindings)
- * + SAM handshake. No liblsm-connector.
- */
+/* tvcast-overlay — native transparent cast picker overlay for LG webOS */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -10,16 +7,22 @@
 #include <unistd.h>
 #include <poll.h>
 #include <errno.h>
+#include <math.h>
 #include <sys/mman.h>
+#include <sys/time.h>
 #include <string>
+#include <algorithm>
 #include <wayland-client.h>
 #include <glib.h>
 #include <luna-service2/lunaservice.h>
 #include "webos-shell-client-protocol.h"
-#include "webos-foreign-client-protocol.h"
+#include "http_api.h"
+#include "ui_render.h"
 
-#define APPID "com.github.jrocharodrigues.webostvcastoverlay"
+#define APPID "com.github.jrocharodrigues.webostvcast"
 #define LOGF "/tmp/tvcast-overlay.log"
+#define WIDTH 1920
+#define HEIGHT 1080
 
 static void logmsg(const char *fmt, ...) {
     FILE *f = fopen(LOGF, "a");
@@ -31,19 +34,141 @@ static void logmsg(const char *fmt, ...) {
     fclose(f);
 }
 
+static long long now_ms() {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (long long)tv.tv_sec * 1000LL + tv.tv_usec / 1000;
+}
+
 static struct wl_display *dpy;
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct wl_seat *seat;
+static struct wl_surface *surface;
 static struct wl_webos_shell *webos_shell;
-static struct wl_webos_foreign *webos_foreign;
 static struct wl_webos_shell_surface *shell_surface;
 static struct wl_shell *wl_shell_legacy;
 static struct wl_shell_surface *legacy_shell_surface;
 static struct wl_buffer *buffer;
 static uint32_t *pixels;
 static int running = 1;
+static bool dirty = true;
 static LSHandle *ls = NULL;
+
+static UiState g_ui;
+static long long g_optimistic_until = 0;
+static double g_ptr_x = 0, g_ptr_y = 0;
+static bool g_helper_start_tried = false;
+
+static void set_toast(const std::string &msg, long long ttl_ms = 4000) {
+    g_ui.toast = msg;
+    g_ui.toast_until = msg.empty() ? 0 : (now_ms() + ttl_ms);
+}
+
+static void focus_current_target_in_list() {
+    if (g_ui.targets.empty()) { g_ui.focus_index = 0; return; }
+    int t_idx = 0;
+    if (!g_ui.current_target.empty()) {
+        for (int i = 0; i < (int)g_ui.targets.size(); i++) {
+            if (g_ui.targets[i].name == g_ui.current_target) { t_idx = i; break; }
+        }
+    }
+    const int max_vis = 5;
+    if (t_idx >= max_vis) {
+        g_ui.scroll_offset = std::min(t_idx - max_vis + 1, std::max(0, (int)g_ui.targets.size() - max_vis));
+    } else {
+        g_ui.scroll_offset = 0;
+    }
+    /* items[0] is ACT_SCAN, items[1 + (t_idx - scroll_offset)] is the target row */
+    g_ui.focus_index = 1 + (t_idx - g_ui.scroll_offset);
+}
+
+static void activate_focused_item() {
+    if (g_ui.focus_index < 0 || g_ui.focus_index >= (int)g_ui.items.size()) return;
+    const FocusItem &it = g_ui.items[g_ui.focus_index];
+    switch (it.action) {
+        case ACT_SCAN:
+            g_ui.scanning = true;
+            set_toast("Rescanning Cast devices…", 10000);
+            api_fetch_targets(true);
+            dirty = true;
+            break;
+        case ACT_TARGET:
+            if (it.target_idx >= 0 && it.target_idx < (int)g_ui.targets.size()) {
+                const std::string &name = g_ui.targets[it.target_idx].name;
+                set_toast("Casting to " + name + "…", 15000);
+                g_ui.current_target = name;
+                api_cast_to(name, g_ui.playing);
+                dirty = true;
+            }
+            break;
+        case ACT_TOGGLE:
+            if (g_ui.current_target.empty()) {
+                set_toast("Pick a cast target above");
+            } else {
+                set_toast(g_ui.playing ? "Stopping…" : ("Starting on " + g_ui.current_target + "…"), 15000);
+                api_toggle_play(g_ui.playing);
+            }
+            dirty = true;
+            break;
+        case ACT_VOL_DOWN:
+        case ACT_VOL_UP: {
+            double cur = g_ui.status.has_volume ? g_ui.status.volume : 0.4;
+            double v = cur + (it.action == ACT_VOL_UP ? 0.1 : -0.1);
+            v = std::min(1.0, std::max(0.0, round(v * 10.0) / 10.0));
+            g_ui.status.volume = v;
+            g_ui.status.has_volume = true;
+            api_set_volume(v);
+            dirty = true;
+            break;
+        }
+        case ACT_MUTE: {
+            bool target_mute = !g_ui.status.muted;
+            g_ui.status.muted = target_mute;
+            api_set_mute(target_mute);
+            dirty = true;
+            break;
+        }
+    }
+}
+
+static void move_focus(int delta) {
+    int n_items = (int)g_ui.items.size();
+    if (n_items == 0) return;
+
+    /* Handle scrolling inside the target list seamlessly */
+    if (g_ui.focus_index >= 0 && g_ui.focus_index < n_items &&
+        g_ui.items[g_ui.focus_index].action == ACT_TARGET) {
+        int cur_t = g_ui.items[g_ui.focus_index].target_idx;
+        int n_t = (int)g_ui.targets.size();
+        const int max_vis = 5;
+        if (delta > 0 && cur_t < n_t - 1 &&
+            g_ui.focus_index + 1 < n_items &&
+            g_ui.items[g_ui.focus_index + 1].action != ACT_TARGET) {
+            /* At bottom of visible window, more targets below */
+            g_ui.scroll_offset++;
+            dirty = true;
+            return;
+        }
+        if (delta < 0 && cur_t > 0 &&
+            g_ui.focus_index - 1 >= 0 &&
+            g_ui.items[g_ui.focus_index - 1].action != ACT_TARGET) {
+            /* At top of visible window, more targets above */
+            g_ui.scroll_offset = std::max(0, g_ui.scroll_offset - 1);
+            dirty = true;
+            return;
+        }
+        if (delta > 0 && cur_t == n_t - 1 && n_t > max_vis && g_ui.scroll_offset > 0) {
+            /* Move off last target onto controls */
+            g_ui.focus_index = (g_ui.focus_index + 1) % n_items;
+            dirty = true;
+            return;
+        }
+    }
+
+    g_ui.focus_index = (g_ui.focus_index + delta + n_items) % n_items;
+    dirty = true;
+}
 
 static void keyboard_keymap(void *d, struct wl_keyboard *kb, uint32_t fmt, int32_t fd, uint32_t size) {
     (void)d; (void)kb; (void)fmt; (void)size;
@@ -61,8 +186,29 @@ static void keyboard_leave(void *d, struct wl_keyboard *kb, uint32_t serial, str
 static void keyboard_key(void *d, struct wl_keyboard *kb, uint32_t serial,
                          uint32_t time, uint32_t key, uint32_t state) {
     (void)d; (void)kb; (void)serial; (void)time;
-    logmsg("tvcast: key code=%u state=%u\n", key, state);
-    if (state && (key == 158 || key == 1)) running = 0; /* back / esc */
+    if (!state) return; /* key press only */
+    logmsg("tvcast: key code=%u\n", key);
+    switch (key) {
+        case 103: /* KEY_UP */
+        case 105: /* KEY_LEFT */
+            move_focus(-1);
+            break;
+        case 108: /* KEY_DOWN */
+        case 106: /* KEY_RIGHT */
+            move_focus(1);
+            break;
+        case 28:  /* KEY_ENTER */
+        case 96:  /* KEY_KPENTER */
+        case 352: /* KEY_OK */
+        case 353: /* KEY_SELECT */
+            activate_focused_item();
+            break;
+        case 158: /* KEY_BACK */
+        case 1:   /* KEY_ESC */
+        case 174: /* KEY_EXIT */
+            running = 0;
+            break;
+    }
 }
 static void keyboard_modifiers(void *d, struct wl_keyboard *kb, uint32_t serial,
                                uint32_t mods_depressed, uint32_t mods_latched,
@@ -76,13 +222,57 @@ static const struct wl_keyboard_listener keyboard_listener = {
     keyboard_keymap, keyboard_enter, keyboard_leave, keyboard_key, keyboard_modifiers, keyboard_repeat_info
 };
 
+static void pointer_enter(void *d, struct wl_pointer *p, uint32_t serial,
+                          struct wl_surface *s, wl_fixed_t sx, wl_fixed_t sy) {
+    (void)d; (void)p; (void)serial; (void)s;
+    g_ptr_x = wl_fixed_to_double(sx);
+    g_ptr_y = wl_fixed_to_double(sy);
+}
+static void pointer_leave(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surface *s) {
+    (void)d; (void)p; (void)serial; (void)s;
+}
+static void pointer_motion(void *d, struct wl_pointer *p, uint32_t time, wl_fixed_t sx, wl_fixed_t sy) {
+    (void)d; (void)p; (void)time;
+    g_ptr_x = wl_fixed_to_double(sx);
+    g_ptr_y = wl_fixed_to_double(sy);
+    int hit = ui_hit_test(g_ui, g_ptr_x, g_ptr_y);
+    if (hit >= 0 && hit != g_ui.focus_index) {
+        g_ui.focus_index = hit;
+        dirty = true;
+    }
+}
+static void pointer_button(void *d, struct wl_pointer *p, uint32_t serial,
+                           uint32_t time, uint32_t button, uint32_t state) {
+    (void)d; (void)p; (void)serial; (void)time;
+    if (state && button == 272 /* BTN_LEFT */) {
+        int hit = ui_hit_test(g_ui, g_ptr_x, g_ptr_y);
+        if (hit >= 0) {
+            g_ui.focus_index = hit;
+            activate_focused_item();
+        }
+    }
+}
+static void pointer_axis(void *d, struct wl_pointer *p, uint32_t time, uint32_t axis, wl_fixed_t val) {
+    (void)d; (void)p; (void)time; (void)axis;
+    double v = wl_fixed_to_double(val);
+    if (v > 0 && g_ui.scroll_offset + 5 < (int)g_ui.targets.size()) {
+        g_ui.scroll_offset++;
+        dirty = true;
+    } else if (v < 0 && g_ui.scroll_offset > 0) {
+        g_ui.scroll_offset--;
+        dirty = true;
+    }
+}
+static const struct wl_pointer_listener pointer_listener = {
+    pointer_enter, pointer_leave, pointer_motion, pointer_button, pointer_axis
+};
+
 static void legacy_ping(void *d, struct wl_shell_surface *s, uint32_t serial) {
     (void)d;
     wl_shell_surface_pong(s, serial);
 }
 static void legacy_configure(void *d, struct wl_shell_surface *s, uint32_t edges, int32_t w, int32_t h) {
-    (void)d; (void)s;
-    logmsg("tvcast: legacy_shell configure edges=%u %dx%d\n", edges, w, h);
+    (void)d; (void)s; (void)edges; (void)w; (void)h;
 }
 static void legacy_popup_done(void *d, struct wl_shell_surface *s) {
     (void)d; (void)s;
@@ -91,20 +281,12 @@ static const struct wl_shell_surface_listener legacy_shell_listener = {
     legacy_ping, legacy_configure, legacy_popup_done
 };
 
-static void exported_window_id(void *d, struct wl_webos_exported *e,
-                                const char *window_id, uint32_t exported_type) {
-    (void)d; (void)e;
-    logmsg("tvcast: EXPORTED window_id=%s type=%u\n", window_id, exported_type);
-}
-static const struct wl_webos_exported_listener exported_listener = { exported_window_id };
-
 static void shell_state_changed(void *d, struct wl_webos_shell_surface *s, uint32_t state) {
     (void)d; (void)s;
     logmsg("tvcast: shell state_changed=%u\n", state);
 }
 static void shell_position_changed(void *d, struct wl_webos_shell_surface *s, int32_t x, int32_t y) {
-    (void)d; (void)s;
-    logmsg("tvcast: shell position_changed=%d,%d\n", x, y);
+    (void)d; (void)s; (void)x; (void)y;
 }
 static void shell_close(void *d, struct wl_webos_shell_surface *s) {
     (void)d; (void)s;
@@ -112,12 +294,11 @@ static void shell_close(void *d, struct wl_webos_shell_surface *s) {
     running = 0;
 }
 static void shell_exposed(void *d, struct wl_webos_shell_surface *s, struct wl_array *rectangles) {
-    (void)d; (void)s;
-    logmsg("tvcast: shell exposed rects=%p\n", (void *)rectangles);
+    (void)d; (void)s; (void)rectangles;
+    dirty = true;
 }
 static void shell_state_about_to_change(void *d, struct wl_webos_shell_surface *s, uint32_t state) {
-    (void)d; (void)s;
-    logmsg("tvcast: shell state_about_to_change=%u\n", state);
+    (void)d; (void)s; (void)state;
 }
 static const struct wl_webos_shell_surface_listener shell_surface_listener = {
     shell_state_changed, shell_position_changed, shell_close, shell_exposed, shell_state_about_to_change
@@ -130,6 +311,11 @@ static void seat_capabilities(void *d, struct wl_seat *s, uint32_t caps) {
         wl_keyboard_add_listener(kb, &keyboard_listener, NULL);
         logmsg("tvcast: keyboard attached\n");
     }
+    if (caps & WL_SEAT_CAPABILITY_POINTER) {
+        struct wl_pointer *pt = wl_seat_get_pointer(s);
+        wl_pointer_add_listener(pt, &pointer_listener, NULL);
+        logmsg("tvcast: pointer attached\n");
+    }
 }
 static void seat_name(void *d, struct wl_seat *s, const char *name) {
     (void)d; (void)s; (void)name;
@@ -138,8 +324,7 @@ static const struct wl_seat_listener seat_listener = { seat_capabilities, seat_n
 
 static void registry_global(void *d, struct wl_registry *r, uint32_t name,
                             const char *iface, uint32_t version) {
-    (void)d;
-    logmsg("tvcast: global iface=%s version=%u\n", iface, version);
+    (void)d; (void)version;
     if (!strcmp(iface, wl_compositor_interface.name))
         compositor = (wl_compositor *)wl_registry_bind(r, name, &wl_compositor_interface, 1);
     else if (!strcmp(iface, wl_shm_interface.name))
@@ -148,8 +333,6 @@ static void registry_global(void *d, struct wl_registry *r, uint32_t name,
         seat = (wl_seat *)wl_registry_bind(r, name, &wl_seat_interface, 1);
     else if (!strcmp(iface, wl_webos_shell_interface.name))
         webos_shell = (wl_webos_shell *)wl_registry_bind(r, name, &wl_webos_shell_interface, 1);
-    else if (!strcmp(iface, wl_webos_foreign_interface.name))
-        webos_foreign = (wl_webos_foreign *)wl_registry_bind(r, name, &wl_webos_foreign_interface, 1);
     else if (!strcmp(iface, wl_shell_interface.name))
         wl_shell_legacy = (wl_shell *)wl_registry_bind(r, name, &wl_shell_interface, 1);
 }
@@ -172,28 +355,114 @@ static int create_shm_buffer(int w, int h) {
     return pixels ? 0 : -1;
 }
 
-static bool register_cb(LSHandle *h, LSMessage *msg, void *ctx) {
+static void render_and_commit() {
+    if (!pixels || !surface || !buffer) return;
+    ui_render(pixels, WIDTH, HEIGHT, g_ui);
+    wl_surface_attach(surface, buffer, 0, 0);
+    wl_surface_damage(surface, 0, 0, WIDTH, HEIGHT);
+    wl_surface_commit(surface);
+    wl_display_flush(dpy);
+    dirty = false;
+}
+
+static bool helper_exec_cb(LSHandle *h, LSMessage *msg, void *ctx) {
     (void)h; (void)ctx;
-    logmsg("tvcast: registerApp event: %s\n", LSMessageGetPayload(msg));
+    const char *p = LSMessageGetPayload(msg);
+    logmsg("tvcast: hbchannel exec reply: %s\n", p ? p : "(null)");
     return true;
 }
 
-static bool lifecycle_cb(LSHandle *h, LSMessage *msg, void *ctx) {
+static void try_start_helper() {
+    if (g_helper_start_tried || !ls) return;
+    g_helper_start_tried = true;
+    set_toast("Starting helper…", 10000);
+    dirty = true;
+    LSError err;
+    LSErrorInit(&err);
+    const char *payload =
+        "{\"command\":\"sh /media/developer/apps/usr/palm/applications/"
+        "com.github.jrocharodrigues.webostvcast/runtime/70-webos-tv-native-cast restart\"}";
+    if (!LSCallOneReply(ls, "luna://org.webosbrew.hbchannel.service/exec",
+                        payload, helper_exec_cb, NULL, NULL, &err)) {
+        logmsg("tvcast: hbchannel exec call failed: %s\n", err.message);
+        LSErrorFree(&err);
+    }
+}
+
+static void handle_api_events() {
+    std::vector<ApiEvent> evs;
+    if (!api_poll_events(evs)) return;
+    for (size_t i = 0; i < evs.size(); i++) {
+        const ApiEvent &ev = evs[i];
+        if (ev.kind == ApiEvent::STATUS_OK) {
+            bool was_offline = !g_ui.status.valid;
+            g_ui.status = ev.status;
+            if (!ev.status.valid) {
+                try_start_helper();
+            } else {
+                if (was_offline && g_ui.targets.empty()) {
+                    api_fetch_targets(false);
+                }
+                if (g_ui.toast == "Starting helper…" || g_ui.toast == "Helper offline on :8081") {
+                    set_toast("");
+                }
+            }
+            if (now_ms() > g_optimistic_until) {
+                g_ui.playing = (ev.status.state != "idle" &&
+                                ev.status.state != "offline" &&
+                                !ev.status.state.empty());
+            }
+        } else if (ev.kind == ApiEvent::TARGETS_OK) {
+            bool first_load = g_ui.targets.empty();
+            g_ui.scanning = false;
+            g_ui.targets = ev.targets;
+            if (!ev.current_target.empty()) g_ui.current_target = ev.current_target;
+            if (!ev.message.empty()) set_toast(ev.message);
+            else if (g_ui.toast == "Rescanning Cast devices…") set_toast("");
+            if (first_load && !g_ui.targets.empty()) {
+                focus_current_target_in_list();
+            }
+        } else if (ev.kind == ApiEvent::ACTION_OK) {
+            if (!ev.current_target.empty()) g_ui.current_target = ev.current_target;
+            if (ev.has_playing_hint) {
+                g_ui.playing = ev.playing_hint;
+                g_optimistic_until = now_ms() + 10000;
+            }
+            if (!ev.message.empty()) set_toast(ev.message);
+        } else if (ev.kind == ApiEvent::ACTION_ERR) {
+            if (!ev.message.empty()) set_toast(ev.message, 6000);
+        }
+        dirty = true;
+    }
+}
+
+static gboolean status_timer_cb(gpointer data) {
+    (void)data;
+    api_fetch_status();
+    return TRUE;
+}
+
+static bool register_cb(LSHandle *h, LSMessage *msg, void *ctx) {
     (void)h; (void)ctx;
-    logmsg("tvcast: LIFECYCLE event: %s\n",
-           LSMessageGetPayload(msg) ? LSMessageGetPayload(msg) : "(none)");
+    const char *p = LSMessageGetPayload(msg);
+    logmsg("tvcast: registerApp event: %s\n", p ? p : "(null)");
+    if (p) {
+        if (strstr(p, "\"event\":\"close\"")) {
+            running = 0;
+        } else if (strstr(p, "\"event\":\"relaunch\"")) {
+            api_fetch_status();
+            api_fetch_targets(false);
+            dirty = true;
+        }
+    }
     return true;
 }
 
 static bool main_cb(LSHandle *h, LSMessage *msg, void *ctx) {
     (void)h; (void)ctx;
-    logmsg("tvcast: incoming method=%s payload=%s\n",
-           LSMessageGetMethod(msg) ? LSMessageGetMethod(msg) : "(none)",
-           LSMessageGetPayload(msg) ? LSMessageGetPayload(msg) : "(none)");
     LSError err;
     LSErrorInit(&err);
-    if (!LSMessageRespond(msg, "{\"returnValue\":true}", &err))
-        logmsg("tvcast: respond failed: %s\n", err.message);
+    LSMessageRespond(msg, "{\"returnValue\":true}", &err);
     return true;
 }
 
@@ -201,75 +470,61 @@ static std::string g_nid = APPID;
 
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
-        logmsg("tvcast: argv[%d]=%s\n", i, argv[i]);
         if (argv[i][0] == '{') {
-            /* SAM launch payload: {"@system_native_app":true,"nid":"<appid>"} */
-            size_t pos;
             std::string a = argv[i];
-            if ((pos = a.find("\"nid\":")) != std::string::npos) {
-                size_t s = a.find('"', pos + 6) ;
+            size_t pos;
+            if ((pos = a.find("\"nid\":")) != std::string::npos ||
+                (pos = a.find("\"appId\":")) != std::string::npos) {
+                size_t colon = a.find(':', pos);
+                size_t s = a.find('"', colon + 1);
                 size_t e = a.find('"', s + 1);
                 if (s != std::string::npos && e != std::string::npos)
                     g_nid = a.substr(s + 1, e - s - 1);
             }
         }
     }
-    logmsg("tvcast: nid=%s\n", g_nid.c_str());
-    logmsg("tvcast: start\n");
-    logmsg("tvcast: raw env XDG=%s WAYLAND=%s\n",
-           getenv("XDG_RUNTIME_DIR") ? getenv("XDG_RUNTIME_DIR") : "(unset)",
-           getenv("WAYLAND_DISPLAY") ? getenv("WAYLAND_DISPLAY") : "(unset)");
+    logmsg("tvcast: start nid=%s\n", g_nid.c_str());
     if (!getenv("XDG_RUNTIME_DIR")) setenv("XDG_RUNTIME_DIR", "/tmp/xdg", 1);
     if (!getenv("WAYLAND_DISPLAY")) setenv("WAYLAND_DISPLAY", "wayland-0", 1);
-    logmsg("tvcast: env XDG=%s WAYLAND=%s\n",
-           getenv("XDG_RUNTIME_DIR"), getenv("WAYLAND_DISPLAY"));
 
-    /* 1) wayland: registry + bind webos_shell */
+    /* 1) Wayland connect + globals */
     dpy = wl_display_connect(NULL);
-    logmsg("tvcast: wl_display_connect=%p\n", (void *)dpy);
     if (!dpy) { logmsg("tvcast: no wayland display\n"); return 1; }
     struct wl_registry *registry = wl_display_get_registry(dpy);
     wl_registry_add_listener(registry, &registry_listener, NULL);
     wl_display_roundtrip(dpy);
-    logmsg("tvcast: bound compositor=%p shm=%p seat=%p webos_shell=%p\n",
-           (void *)compositor, (void *)shm, (void *)seat, (void *)webos_shell);
     if (!compositor || !shm || !webos_shell) {
         logmsg("tvcast: missing globals\n");
         return 1;
     }
 
-    /* 2) surface via wl_shell + webos_shell */
-    struct wl_surface *surface = wl_compositor_create_surface(compositor);
+    /* 2) Surface via wl_shell + wl_webos_shell */
+    surface = wl_compositor_create_surface(compositor);
     if (wl_shell_legacy) {
         legacy_shell_surface = wl_shell_get_shell_surface(wl_shell_legacy, surface);
         wl_shell_surface_add_listener(legacy_shell_surface, &legacy_shell_listener, NULL);
         wl_shell_surface_set_toplevel(legacy_shell_surface);
         wl_shell_surface_set_fullscreen(legacy_shell_surface,
             WL_SHELL_SURFACE_FULLSCREEN_METHOD_DEFAULT, 0, NULL);
-        logmsg("tvcast: legacy shell_surface=%p\n", (void *)legacy_shell_surface);
     }
     shell_surface = wl_webos_shell_get_shell_surface(webos_shell, surface);
-    logmsg("tvcast: shell_surface=%p\n", (void *)shell_surface);
     wl_webos_shell_surface_add_listener(shell_surface, &shell_surface_listener, NULL);
     wl_webos_shell_surface_set_property(shell_surface, "appId", g_nid.c_str());
     wl_webos_shell_surface_set_property(shell_surface, "displayAffinity", "0");
     wl_webos_shell_surface_set_property(shell_surface, "_WEBOS_APPID", g_nid.c_str());
     wl_webos_shell_surface_set_property(shell_surface, "_WEBOS_WINDOW_TYPE", "_WEBOS_WINDOW_TYPE_OVERLAY");
     wl_webos_shell_surface_set_state(shell_surface, 3 /* fullscreen */);
-    wl_webos_shell_surface_set_key_mask(shell_surface, 0xFFFFFFF8u);
+    wl_webos_shell_surface_set_key_mask(shell_surface, 0xFFFFFFFEu /* include BACK + EXIT */);
     if (seat) wl_seat_add_listener(seat, &seat_listener, NULL);
     wl_display_roundtrip(dpy);
 
-    if (create_shm_buffer(1920, 1080) != 0) { logmsg("tvcast: shm failed\n"); return 1; }
-    for (int i = 0; i < 1920 * 1080; i++) pixels[i] = 0x00000000;
-    for (int y = 400; y < 680; y++)
-        for (int x = 660; x < 1260; x++)
-            pixels[y * 1920 + x] = 0xFF151C26;
-    wl_surface_attach(surface, buffer, 0, 0);
-    wl_surface_damage(surface, 0, 0, 1920, 1080);
-    wl_surface_commit(surface);
-    int flushed = wl_display_flush(dpy);
-    logmsg("tvcast: surface committed + flushed (%d)\n", flushed);
+    if (create_shm_buffer(WIDTH, HEIGHT) != 0) { logmsg("tvcast: shm failed\n"); return 1; }
+
+    ui_init();
+    api_init();
+    api_fetch_status();
+    api_fetch_targets(false);
+    render_and_commit();
 
     /* 3) SAM handshake */
     LSError lserr;
@@ -279,55 +534,50 @@ int main(int argc, char **argv) {
         return 1;
     }
     GMainLoop *loop = g_main_loop_new(NULL, FALSE);
-    if (!LSGmainAttach(ls, loop, &lserr))
-        logmsg("tvcast: LSGmainAttach: %s\n", lserr.message);
-    LSMethod methods[] = { { "", main_cb, static_cast<LSMethodFlags>(0) }, { "launch", main_cb, static_cast<LSMethodFlags>(0) },
-                           { "relaunch", main_cb, static_cast<LSMethodFlags>(0) }, { "onLaunch", main_cb, static_cast<LSMethodFlags>(0) },
-                           { NULL, NULL, static_cast<LSMethodFlags>(0) } };
-    if (!LSRegisterCategory(ls, "/", methods, NULL, NULL, &lserr))
-        logmsg("tvcast: LSRegisterCategory: %s\n", lserr.message);
-    if (!LSCall(ls, "luna://com.webos.service.applicationManager/registerApp",
-                "{}", register_cb, NULL, NULL, &lserr))
-        logmsg("tvcast: LSCall registerApp: %s\n", lserr.message);
-    logmsg("tvcast: registerApp sent (payload {})\n");
+    LSGmainAttach(ls, loop, &lserr);
+    LSMethod methods[] = {
+        { "", main_cb, static_cast<LSMethodFlags>(0) },
+        { "launch", main_cb, static_cast<LSMethodFlags>(0) },
+        { "relaunch", main_cb, static_cast<LSMethodFlags>(0) },
+        { NULL, NULL, static_cast<LSMethodFlags>(0) }
+    };
+    LSRegisterCategory(ls, "/", methods, NULL, NULL, &lserr);
+    LSCall(ls, "luna://com.webos.service.applicationManager/registerApp",
+           "{}", register_cb, NULL, NULL, &lserr);
+    g_timeout_add(4000, status_timer_cb, NULL);
 
-    /* 4) pump both event loops (Wayland + GLib/LS2) without starving either */
+    /* 4) Event loop: Wayland + GLib + API results */
     int wl_fd = wl_display_get_fd(dpy);
     while (running) {
         while (wl_display_prepare_read(dpy) != 0) {
-            if (wl_display_dispatch_pending(dpy) < 0) {
-                logmsg("tvcast: dispatch_pending err=%d\n", wl_display_get_error(dpy));
-                running = 0;
-                break;
-            }
+            if (wl_display_dispatch_pending(dpy) < 0) { running = 0; break; }
         }
         if (!running) break;
         if (wl_display_flush(dpy) < 0 && errno != EAGAIN) {
-            logmsg("tvcast: flush err=%d errno=%d\n", wl_display_get_error(dpy), errno);
             wl_display_cancel_read(dpy);
             break;
         }
         struct pollfd pfd = { wl_fd, POLLIN, 0 };
         int ret = poll(&pfd, 1, 16);
         if (ret > 0) {
-            if (wl_display_read_events(dpy) < 0) {
-                logmsg("tvcast: read_events err=%d errno=%d\n", wl_display_get_error(dpy), errno);
-                break;
-            }
+            if (wl_display_read_events(dpy) < 0) break;
         } else {
             wl_display_cancel_read(dpy);
-            if (ret < 0 && errno != EINTR) {
-                logmsg("tvcast: poll err errno=%d\n", errno);
-                break;
-            }
+            if (ret < 0 && errno != EINTR) break;
         }
-        if (wl_display_dispatch_pending(dpy) < 0) {
-            logmsg("tvcast: dispatch_pending2 err=%d\n", wl_display_get_error(dpy));
-            break;
-        }
+        if (wl_display_dispatch_pending(dpy) < 0) break;
 
         while (g_main_context_iteration(NULL, FALSE)) {}
+        handle_api_events();
+        if (g_ui.toast_until > 0 && now_ms() > g_ui.toast_until) {
+            set_toast("");
+            dirty = true;
+        }
+        if (dirty) render_and_commit();
     }
-    logmsg("tvcast: exiting (wl_err=%d)\n", wl_display_get_error(dpy));
+
+    logmsg("tvcast: exiting\n");
+    api_shutdown();
+    ui_shutdown();
     return 0;
 }

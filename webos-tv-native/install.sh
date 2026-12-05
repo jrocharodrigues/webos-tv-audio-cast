@@ -27,8 +27,8 @@ if [ ! -f "$ROOT/go-chromecast-arm" ]; then
 fi
 
 # the app must be installed first (its dir is where the runtime lives)
-if ! ssh "root@$TV" "ls $APP/index.html >/dev/null 2>&1"; then
-  echo "app not installed — run: cd ../webos-tv-app && sh install.sh $TV"
+if ! ssh "root@$TV" "ls $APP/appinfo.json >/dev/null 2>&1"; then
+  echo "app not installed — run: cd ../native-overlay && sh install.sh $TV"
   exit 1
 fi
 
