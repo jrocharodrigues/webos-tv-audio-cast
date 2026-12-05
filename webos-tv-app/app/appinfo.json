@@ -7,5 +7,6 @@
     "largeIcon": "largeIcon.png",
     "main": "index.html",
     "type": "web",
-    "appDescription": "Cast your TV's audio to any Chromecast device or group, by name."
+    "appDescription": "Cast your TV's audio to any Chromecast device or group, by name.",
+    "transparent": true
 }

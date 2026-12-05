@@ -313,6 +313,8 @@ def source_watch():
             for line in proc.stdout:
                 m = re.search(r'"appId"\s*:\s*"([^"]+)"', line.strip())
                 if m:
+                    if m.group(1) == "com.github.jrocharodrigues.webostvcast":
+                        continue   # our own dialog must not become the source
                     with _source_lock:
                         _source = friendly_app(m.group(1))
                     print("source:", _source)

@@ -8,7 +8,7 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/.."
 APPID=com.github.jrocharodrigues.webostvcast
-VERSION=1.0.8
+VERSION=1.0.9
 WORK="$HERE/.build"
 IPK="$HERE/${APPID}_${VERSION}_all.ipk"
 BIN="$ROOT/webos-tv-native/go-chromecast-arm"
