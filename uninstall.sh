@@ -3,7 +3,9 @@
 # Usage: sh uninstall.sh <TV_IP>
 set -e
 
-TV="${1:?usage: sh uninstall.sh <TV_IP>}"
+TV="${1:?usage: sh uninstall.sh <TV_IP> [--reboot]}"
+REBOOT=0
+[ "${2:-}" = "--reboot" ] && REBOOT=1
 APPID=com.github.jrocharodrigues.webostvcast
 APPID2=com.github.jrocharodrigues.webostvcast2
 OLDAPPID=com.github.jrocharodrigues.tvcast
@@ -71,3 +73,9 @@ find /home/root /media/developer/apps /var/lib/webosbrew -maxdepth 6 \
 echo "--- port 8081:"
 netstat -tln 2>/dev/null | grep 8081 || echo "  free"
 echo "CLEAN"
+echo
+echo "note: the launcher tile clears on the next reboot (webOS caches it)."
+if [ "$REBOOT" = 1 ]; then
+  echo "rebooting the TV now..."
+  ssh "root@$TV" "reboot"
+fi
