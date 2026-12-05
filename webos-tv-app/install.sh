@@ -69,4 +69,12 @@ echo "=== install:"
 ssh "root@$TV" "luna-send -n 3 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/media/developer/apps/webostvcast.ipk\",\"subscribe\":true}'"
 
 echo "=== verify:"
-ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/ && echo '--- launch:' && luna-send -n 1 -f luna://com.webos.service.applicationManager/launch '{\"id\":\"$APPID\"}'"
+ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/"
+
+echo "=== launch (waits for async registration):"
+for i in 1 2 3 4 5 6; do
+  R=$(ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.service.applicationManager/launch '{\"id\":\"$APPID\"}'")
+  echo "$R"
+  echo "$R" | grep -q '"returnValue":true' && break
+  sleep 3
+done
