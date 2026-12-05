@@ -21,14 +21,16 @@ export COPYFILE_DISABLE=1
 # (Mac source files are 0600 — webOS's app process must be able to read them)
 chmod -R a+rX "$WORK/usr"
 
+# control must match what webOS's parser accepts: ASCII only, no comments,
+# Architecture "all" (fresh installs validate it; "arm" is rejected).
 cat > "$WORK/control/control" <<EOF
-# NOTE: keep control strictly ASCII — webOS's ipkg parser chokes on UTF-8.
 Package: $APPID
 Version: $VERSION
 Section: misc
 Priority: optional
-Architecture: arm
-Maintainer: jrocharodrigues <jrocharodrigues@users.noreply.github.com>
+Architecture: all
+Installed-Size: 64
+Maintainer: N/A <nobody@example.com>
 Description: webOS TV Cast - cast TV audio to Chromecast devices
 webOS-Package-Format-Version: 2
 webOS-Packager-Version: x.y.x
