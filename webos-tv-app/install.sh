@@ -1,23 +1,25 @@
 #!/bin/sh
-# Build and install the webOS TV Cast app — package built ON the TV
-# with the TV's own tools (busybox tar + python ar), so the parser
-# always accepts it. Usage: sh install.sh <TV_IP>
+# Build and install the webOS TV Cast app. Package is built locally (pure
+# python — GNU ar + ustar tars, known-good ownership/mtime) and installed
+# via dev/install. Usage: sh install.sh <TV_IP>
 set -e
 
 TV="${1:?usage: sh install.sh <TV_IP>}"
 APPID=com.github.jrocharodrigues.webostvcast2
 VERSION=1.0.0
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+WORK="$ROOT/.build"
+IPK="$ROOT/${APPID}_${VERSION}_arm.ipk"
 
-# stage the app files on the TV
-ssh "root@$TV" "rm -rf /tmp/pkg /media/developer/apps/webostvcast.ipk; mkdir -p /tmp/pkg/usr/palm/applications/$APPID /tmp/pkg/control"
-scp -r "$ROOT/app/." "root@$TV:/tmp/pkg/usr/palm/applications/$APPID/"
-# scp preserves the Mac's 0600 modes — WAM must be able to read the app files
-ssh "root@$TV" "chmod -R a+rX /tmp/pkg/usr"
-scp "$ROOT/mkar.py" "root@$TV:/tmp/pkg/mkar.py"
+rm -rf "$WORK"
+mkdir -p "$WORK/usr/palm/applications/$APPID" "$WORK/control"
+cp -R "$ROOT/app/." "$WORK/usr/palm/applications/$APPID/"
+find "$WORK" -name '._*' -delete
+export COPYFILE_DISABLE=1
+chmod -R a+rX "$WORK/usr"
+find "$WORK" -type d -exec chmod 777 {} \;
 
-# control file (ASCII, known-good fields)
-cat <<EOF | ssh "root@$TV" "cat > /tmp/pkg/control/control"
+cat > "$WORK/control/control" <<EOF
 Package: $APPID
 Version: $VERSION
 Section: misc
@@ -30,8 +32,54 @@ webOS-Package-Format-Version: 2
 webOS-Packager-Version: x.y.x
 EOF
 
-echo "=== build on the TV:"
-ssh "root@$TV" "cd /tmp/pkg/control && tar czf /tmp/pkg/control.tar.gz control && cd /tmp/pkg && tar czf /tmp/pkg/data.tar.gz usr && /usr/bin/python3 /tmp/pkg/mkar.py && cp /tmp/pkg/webostvcast.ipk /media/developer/apps/webostvcast.ipk && ls -la /media/developer/apps/webostvcast.ipk"
+python3 - "$WORK" "$IPK" <<'PYEOF'
+import io, os, sys, tarfile
+work, ipk = sys.argv[1], sys.argv[2]
+
+def build(tarname, entries):
+    buf = io.BytesIO()
+    tf = tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.USTAR_FORMAT)
+    for path, arcname in entries:
+        ti = tf.gettarinfo(path, arcname=arcname)
+        ti.uid = 1001
+        ti.gid = 1001
+        ti.uname = ""
+        ti.gname = ""
+        ti.mtime = 1795560088
+        ti.mode = 0o777 if ti.isdir() else 0o644
+        data = open(path, "rb").read() if ti.isfile() else None
+        tf.addfile(ti, io.BytesIO(data) if data is not None else None)
+    tf.close()
+    open(os.path.join(work, tarname), "wb").write(buf.getvalue())
+
+build("control.tar.gz", [(os.path.join(work, "control", "control"), "control")])
+entries = []
+for dirpath, _dirnames, filenames in os.walk(os.path.join(work, "usr")):
+    entries.append((dirpath, os.path.relpath(dirpath, work)))
+    for fn in filenames:
+        entries.append((os.path.join(dirpath, fn),
+                        os.path.relpath(os.path.join(dirpath, fn), work)))
+build("data.tar.gz", entries)
+
+open(os.path.join(work, "debian-binary"), "w").write("2.0\n")
+members = ["debian-binary", "control.tar.gz", "data.tar.gz"]
+
+def entry(name, data):
+    hdr = name.ljust(16)[:16] + "1795560088".ljust(12) + "0".ljust(6) + "0".ljust(6) \
+        + "100644".ljust(8) + str(len(data)).ljust(10) + "`\n"
+    return hdr.encode() + data + (b"\n" if len(data) % 2 else b"")
+
+out = b"!<arch>\n"
+for m in members:
+    with open(os.path.join(work, m), "rb") as f:
+        out += entry(m, f.read())
+open(ipk, "wb").write(out)
+print("ipk built:", os.path.basename(ipk), os.path.getsize(ipk))
+PYEOF
+
+# stage where the install service can read it
+ssh "root@$TV" "mkdir -p /media/developer/apps"
+scp "$IPK" "root@$TV:/media/developer/apps/webostvcast.ipk"
 
 echo "=== install:"
 ssh "root@$TV" "luna-send -n 3 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/media/developer/apps/webostvcast.ipk\",\"subscribe\":true}'" | grep -E 'returnValue|errorText|state' || true
