@@ -43,7 +43,7 @@ scp "$ROOT/70-webos-tv-native-cast" "root@$TV:/var/lib/webosbrew/init.d/70-webos
 ssh "root@$TV" "chmod +x /var/lib/webosbrew/init.d/70-webos-tv-native-cast"
 # stop the old instance if any, then (re)start — the init script only
 # starts when nothing is running, so a reinstall must kill first.
-ssh "root@$TV" "pkill -f webos-tv-native.py 2>/dev/null; sleep 2; rm -f /tmp/webos-tv-native-cast.pid; mkdir -p /var/lib/webosbrew/init.d && /var/lib/webosbrew/init.d/70-webos-tv-native-cast"
+ssh "root@$TV" "kill \$(cat /tmp/webos-tv-native-cast.pid) 2>/dev/null; pkill -f '[w]ebos-tv-native.py' 2>/dev/null; sleep 2; rm -f /tmp/webos-tv-native-cast.pid; mkdir -p /var/lib/webosbrew/init.d && /var/lib/webosbrew/init.d/70-webos-tv-native-cast"
 sleep 3
 
 echo "installed. Web UI: http://$TV:8081"
