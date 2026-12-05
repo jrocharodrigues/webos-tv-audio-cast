@@ -1,17 +1,17 @@
 #!/bin/sh
 # webos-tv-native — the single authority for the helper process.
-#   boot (no args)  : start only if nothing is running (idempotent)
-#   restart          : kill ANY existing instance, then start fresh
+#   boot (no args)  : start DELAYED and detached (15s) — never blocks or
+#                     races the TV's early boot (audio stack, luna bus)
+#   restart          : kill ANY existing instance, then start fresh now
 DIR=/home/root/webos-tv-cast
 LOG=/tmp/webos-tv-native-cast.log
+PIDFILE=/tmp/webos-tv-native-cast.pid
 
-# find every instance via /proc (busybox ps is unreliable for this)
 kill_all() {
   for d in /proc/[0-9]*; do
     [ -r "$d/cmdline" ] || continue
     c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
     case "$c" in
-      # [y] class: never matches this script's own command line
       *python3*webos-tv-native.p[y]*) kill "${d#/proc/}" 2>/dev/null && echo "killed ${d#/proc/}" ;;
     esac
   done
@@ -37,6 +37,14 @@ elif is_running; then
 fi
 
 mkdir -p "$DIR/bin"
-/usr/bin/python3 "$DIR/webos-tv-native.py" </dev/null >>"$LOG" 2>&1 &
-echo $! > /tmp/webos-tv-native-cast.pid
+if [ "$1" = "restart" ]; then
+  /usr/bin/python3 "$DIR/webos-tv-native.py" </dev/null >>"$LOG" 2>&1 &
+  echo $! > "$PIDFILE"
+else
+  # boot: delayed + detached so early boot is never disturbed
+  ( sleep 15
+    echo $$ > "$PIDFILE"
+    exec /usr/bin/python3 "$DIR/webos-tv-native.py" </dev/null >>"$LOG" 2>&1
+  ) &
+fi
 exit 0
