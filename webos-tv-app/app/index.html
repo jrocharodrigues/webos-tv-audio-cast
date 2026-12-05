@@ -21,7 +21,9 @@
   padding:1.2rem 1.6rem;margin-bottom:1.2rem}
  .label{font-size:.85rem;text-transform:uppercase;letter-spacing:.14em;color:#7f8fa1;
   margin-bottom:.8rem;display:flex;justify-content:space-between;align-items:center}
- .list{display:flex;flex-direction:column;gap:.6rem;max-height:16rem;overflow:auto}
+ .list{display:flex;flex-direction:column;gap:.6rem;max-height:16rem;overflow:auto;
+  scrollbar-width:none}
+ .list::-webkit-scrollbar{display:none}
  .row{display:flex;justify-content:space-between;align-items:center;padding:.85rem 1rem;
   background:#1c2734;border:1px solid #263444;border-radius:12px;color:#dfe6ee;
   font-size:1.25rem;text-align:left;cursor:pointer}
@@ -33,6 +35,7 @@
   background:#1f7a3d;color:#fff;margin-bottom:1rem}
  #toggle:focus{box-shadow:0 0 0 4px rgba(46,204,113,.55),0 8px 30px rgba(31,122,61,.4)}
  #toggle.playing{background:#9c3232}
+ .card.hidden{display:none}
  .crow{display:flex;align-items:center;gap:1rem}
  .btn{border:0;border-radius:12px;background:#243140;color:#dfe6ee;cursor:pointer;
   font-size:1.2rem;padding:.8rem 1.3rem;min-width:3.2rem}
@@ -54,7 +57,7 @@
   <div class="label">Cast target — OK to play <button class="btn" id="trefresh" style="font-size:1rem;padding:.5rem 1rem">Scan</button></div>
   <div class="list" id="targets">scanning…</div>
  </div>
- <div class="card">
+ <div class="card hidden" id="controls">
   <button id="toggle">▶ Play</button>
   <div class="crow">
    <button class="btn" id="vdown">−</button>
@@ -88,6 +91,7 @@ function setPlaying(on){
  renderList();
 }
 function renderList(){
+ $('controls').classList.toggle('hidden', !currentTarget);
  Array.from($('targets').children).forEach(b=>{
   const n=b.dataset.name;
   b.className='row'+(playing&&n===currentTarget?' active':(n===currentTarget?' selected':''));

@@ -400,6 +400,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  .pill.selected{background:#2a3f57;border-color:#4a6a8c;color:#fff}
  .pill .hint{font-size:.8rem;opacity:.7;margin-left:.6rem;white-space:nowrap}
  .controls{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+ .controls.hidden{display:none}
  #toggle{flex:1;min-width:150px;font-size:1.15rem;font-weight:600;padding:.9rem 1rem;border:0;
   border-radius:12px;background:#1f7a3d;color:#fff;cursor:pointer;transition:all .15s}
  #toggle:hover{filter:brightness(1.1)}
@@ -429,7 +430,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
   <div class="label">Cast target — tap to play <button id="trefresh" class="pill" style="padding:.3rem .8rem">↻ rescan</button></div>
   <div id="targets" class="pills">scanning…</div>
  </div>
- <div class="card controls">
+ <div class="card controls hidden" id="controls">
   <button id="toggle">▶ Play</button>
   <div class="volwrap">
    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9v6h4l6 4V5L7 9H3z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>
@@ -465,6 +466,7 @@ function setPlaying(on){
  else{t.textContent='▶ Play';t.className='';}
 }
 function renderPills(){
+ $('controls').classList.toggle('hidden', !currentTarget);
  const el=$('targets');
  Array.from(el.children).forEach(b=>{
   const n=b.dataset.name;
