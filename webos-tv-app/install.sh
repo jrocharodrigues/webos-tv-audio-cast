@@ -83,6 +83,8 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 if ! ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/index.html >/dev/null 2>&1"; then
   echo "files: MISSING"
+  echo "hint: if the app was recently removed (uninstall.sh), reboot the TV and retry —"
+  echo "      webOS rejects installs that follow an app removal until a reboot."
   exit 1
 fi
 
