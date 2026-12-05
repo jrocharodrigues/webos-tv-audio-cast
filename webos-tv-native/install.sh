@@ -24,6 +24,9 @@ fi
 
 ssh "root@$TV" "mkdir -p /home/root/webos-tv-cast/bin"
 scp "$ROOT/webos-tv-native.py" "root@$TV:/home/root/webos-tv-cast/webos-tv-native.py"
+# remove the target first: scp cannot overwrite a file that is being
+# executed (ETXTBSY), and a cast command may be mid-flight.
+ssh "root@$TV" "rm -f /home/root/webos-tv-cast/bin/go-chromecast"
 scp "$ROOT/go-chromecast-arm" "root@$TV:/home/root/webos-tv-cast/bin/go-chromecast"
 ssh "root@$TV" "chmod 0755 /home/root/webos-tv-cast/bin/go-chromecast"
 AUTOSTART_BOOL=false
