@@ -1,16 +1,18 @@
 #!/bin/sh
 # webos-tv-native — run the whole cast helper ON the rooted webOS TV.
-# Install: /var/lib/webosbrew/init.d/70-webos-tv-native-cast  (runs at boot via Homebrew)
+# Install: /var/lib/webosbrew/init.d/70-webos-tv-native-cast (runs at boot)
 DIR=/home/root/webos-tv-cast
 PIDFILE=/tmp/webos-tv-native-cast.pid
 LOG=/tmp/webos-tv-native-cast.log
 
-if [ -f "$PIDFILE" ]; then
-  pid=$(cat "$PIDFILE" 2>/dev/null)
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    exit 0
-  fi
-fi
+# Already running? Probe /proc directly: busybox ps truncates command
+# lines and can hide processes from other sessions/jails.
+for d in /proc/[0-9]*; do
+  c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
+  case "$c" in
+    *webos-tv-native.py*) exit 0 ;;
+  esac
+done
 
 mkdir -p "$DIR/bin"
 /usr/bin/python3 "$DIR/webos-tv-native.py" </dev/null >>"$LOG" 2>&1 &

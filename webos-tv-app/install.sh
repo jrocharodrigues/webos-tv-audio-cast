@@ -61,6 +61,10 @@ PYEOF
 ssh "root@$TV" "mkdir -p /media/developer/apps"
 scp "$IPK" "root@$TV:/media/developer/apps/webostvcast.ipk"
 
+# from-zero app install: remove any previous version first (ignore errors)
+echo "=== remove old version:"
+ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.appInstallService/dev/remove '{\"id\":\"$APPID\"}' 2>&1 || true"
+
 echo "=== install:"
 ssh "root@$TV" "luna-send -n 3 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/media/developer/apps/webostvcast.ipk\",\"subscribe\":true}'"
 
