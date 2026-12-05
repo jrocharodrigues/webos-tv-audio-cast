@@ -35,6 +35,20 @@ podcasts. **Not lip-sync for movies/TV** (audio arrives late; LG's AV sync can
 only delay audio further). A phase-2 custom Cast receiver (Web Audio +
 WebSocket) can get this to ~1–3 s.
 
+
+
+## Remote-key shortcut (dialog mode)
+
+Use [InputHook](https://repo.webosbrew.org/apps/org.webosbrew.inputhook/) to open the cast dialog with any remote button:
+
+1. Install InputHook from the default Homebrew repo and launch it once.
+2. Add keybind: pick a button ID, action `Execute`, command:
+
+```
+luna-send -n 1 -f luna://com.webos.service.applicationManager/launch '{"id":"com.github.jrocharodrigues.webostvcast","params":{"mode":"dialog"}}'
+```
+
+3. Save. Pressing that button now opens a compact cast dialog (target list + Cast/Stop) over whatever you're watching; Back closes it.
 ## Files
 
 | File | Where it runs | Role |
