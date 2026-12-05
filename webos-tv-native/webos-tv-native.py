@@ -114,10 +114,10 @@ def capture_loop():
             pass
         time.sleep(3)
 
-def wav_header():
+def wav_header(zero=False):
     b = bytearray(44)
     b[0:4] = b"RIFF"
-    struct.pack_into("<I", b, 4, 0xFFFFFFFF)
+    struct.pack_into("<I", b, 4, 0 if zero else 0xFFFFFFFF)
     b[8:12] = b"WAVE"
     b[12:16] = b"fmt "
     struct.pack_into("<I", b, 16, 16)
@@ -126,7 +126,7 @@ def wav_header():
     struct.pack_into("<I", b, 28, RATE * 4)
     struct.pack_into("<HH", b, 32, 4, 16)
     b[36:40] = b"data"
-    struct.pack_into("<I", b, 40, 0xFFFFFFFF)
+    struct.pack_into("<I", b, 40, 0 if zero else 0xFFFFFFFF)
     return bytes(b)
 
 # --- go-chromecast helpers ---------------------------------------------------
@@ -453,14 +453,15 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
-        elif self.path.startswith("/live.wav"):
+        elif self.path.startswith("/live"):
+            zero = self.path.startswith("/live0.wav")
             self.send_response(200)
             self.send_header("Content-Type", "audio/wav")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             self.end_headers()
             try:
-                self.wfile.write(wav_header())
+                self.wfile.write(wav_header(zero))
                 last = 0
                 with _lock:
                     last = _seq
