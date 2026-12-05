@@ -51,7 +51,7 @@ def build(tarname, entries):
         ti.gid = 1001
         ti.uname = ""
         ti.gname = ""
-        ti.mtime = 0
+        ti.mtime = 1795560088
         ti.mode = 0o777 if ti.isdir() else 0o644
         data = open(path, "rb").read() if ti.isfile() else None
         tf.addfile(ti, io.BytesIO(data) if data is not None else None)
@@ -79,7 +79,7 @@ with open(os.path.join(work, "debian-binary"), "w") as f:
     f.write("2.0\n")
 
 def gnu_ar_entry(name, data):
-    hdr = name.ljust(16)[:16] + "0".ljust(12) + "0".ljust(6) + "0".ljust(6) \
+    hdr = name.ljust(16)[:16] + "1795560088".ljust(12) + "0".ljust(6) + "0".ljust(6) \
         + "100644".ljust(8) + str(len(data)).ljust(10) + "`\n"
     return hdr.encode() + data + (b"\n" if len(data) % 2 else b"")
 
