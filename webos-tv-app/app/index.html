@@ -76,11 +76,20 @@
 const BASE='http://127.0.0.1:8081';   // webos-tv-native: the helper runs on the TV itself
 // dialog mode: launched via a remote-key shortcut (InputHook etc.)
 let dialogMode = false;
-try{ dialogMode = new URLSearchParams(location.search).get('mode')==='dialog'; }catch(e){}
-if(!dialogMode && window.PalmSystem && PalmSystem.launchParams){
- try{ const p = JSON.parse(PalmSystem.launchParams); dialogMode = p.mode==='dialog'; }catch(e){}
+function applyDialog(p){
+ if(!p) return;
+ if(typeof p === 'string'){ try{ p = JSON.parse(p); }catch(e){ return; } }
+ if(p.mode === 'dialog' || (p.params && p.params.mode === 'dialog')){
+  dialogMode = true;
+  document.body.classList.add('dialog');
+ }
 }
-if(dialogMode) document.body.classList.add('dialog');
+try{ applyDialog(new URLSearchParams(location.search).get('mode') === 'dialog' ? {mode:'dialog'} : null); }catch(e){}
+try{ applyDialog(new URLSearchParams(location.hash.slice(1)).get('mode') === 'dialog' ? {mode:'dialog'} : null); }catch(e){}
+if(window.PalmSystem && PalmSystem.launchParams) applyDialog(PalmSystem.launchParams);
+if(window.webOS && typeof webOS.launchParams === 'function'){
+ webOS.launchParams().then(applyDialog).catch(()=>{});
+}
 const APPID='com.github.jrocharodrigues.webostvcast';
 // root actions go through the Homebrew Channel's own service,
 // same as established apps (no boot hooks, no init.d — nothing runs at boot)
