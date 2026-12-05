@@ -710,14 +710,21 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": str(e)}, 500)
         self._json({"error": "unknown endpoint"}, 404)
 
+def log(msg):
+    print(msg, flush=True)
+
 if __name__ == "__main__":
     os.makedirs(DIR, exist_ok=True)
+    boot_delay = int(os.environ.get("BOOT_DELAY", "60"))
+    if boot_delay > 0:
+        log("webos-tv-native: waiting %ds for boot to settle" % boot_delay)
+        time.sleep(boot_delay)
     ring_file_preload()
     threading.Thread(target=capture_loop, daemon=True).start()
     threading.Thread(target=power_watch, daemon=True).start()
     threading.Thread(target=source_watch, daemon=True).start()
-    print("webos-tv-native: arecord %s -> :%d/live.wav, UI on /, sender %s"
-          % (DEV, PORT, GCBIN))
+    log("webos-tv-native: arecord %s -> :%d/live.wav, UI on /, sender %s"
+        % (DEV, PORT, GCBIN))
     # rebind cleanly even if a previous instance lingers briefly
     H.allow_reuse_address = True
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

@@ -16,6 +16,6 @@ fi
 
 [ -f "$PY" ] || exit 1
 mkdir -p "$DIR/bin"
-/usr/bin/python3 "$PY" </dev/null >>"$LOG" 2>&1 &
+PYTHONUNBUFFERED=1 /usr/bin/python3 "$PY" </dev/null >>"$LOG" 2>&1 &
 echo $! > "$PIDFILE"
 exit 0
