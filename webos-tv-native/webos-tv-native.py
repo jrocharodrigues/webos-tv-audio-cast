@@ -149,6 +149,20 @@ def device_endpoint(name):
                 return (t["host"], t.get("port") or "8009")
     return None
 
+def watch_playing(device):
+    t0 = time.time()
+    try:
+        deadline = t0 + 30
+        while time.time() < deadline:
+            text = run_gc(["status"], timeout=8, device=device)
+            if "PLAYING" in text:
+                print("cast-to-playing: %.1fs" % (time.time() - t0))
+                return
+            time.sleep(0.5)
+        print("cast-to-playing: timeout after 30s")
+    except Exception as e:
+        print("cast-to-playing: watch error:", e)
+
 def run_gc(args, timeout=15, device=None):
     name = device or load_cfg().get("device")
     if not name:
@@ -500,6 +514,7 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             self.end_headers()
+            print("stream: client connected %.0fms after epoch" % (time.time() * 1000))
             try:
                 self.wfile.write(wav_header(zero))
                 # 1) burst the existing backlog at full speed so the receiver
@@ -582,6 +597,9 @@ class H(BaseHTTPRequestHandler):
                                "--transcode=false", "--detach", "--live",
                                "--title", src, "--artist", tv_name()], timeout=25)
                 ok = "error" not in text.lower()
+                if ok:
+                    threading.Thread(target=watch_playing,
+                                     args=(cfg.get("device"),), daemon=True).start()
                 return self._json({"ok": ok, "action": "start",
                                    "title": tv_name(), "source": src, "url": url,
                                    "out": text.strip()[-300:],
