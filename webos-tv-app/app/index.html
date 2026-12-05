@@ -3,34 +3,66 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>webOS TV Cast</title>
 <style>
- html,body{margin:0;padding:0;background:#0f141a;color:#e8eaed;font-family:system-ui,sans-serif;height:100%}
- .wrap{display:flex;flex-direction:column;height:100%;padding:2rem 3rem;box-sizing:border-box}
- h1{font-size:2.2rem;margin:0 0 .8rem}
- .badge{font-size:1.4rem;padding:.4rem 1rem;border-radius:1rem;background:#37414c;display:inline-block}
- .badge.playing{background:#1f7a3d}
- .row{display:flex;align-items:center;gap:1.5rem;margin:1.2rem 0}
- .btn{font-size:1.6rem;padding:1rem 2rem;border:0;border-radius:.8rem;background:#37414c;color:#fff;cursor:pointer}
- .btn:focus{outline:4px solid #2ecc71;outline-offset:2px}
- .btn.cast{background:#1f7a3d;min-width:14rem}
- .btn.cast.playing{background:#8c2f2f}
- .dim{color:#8a94a0}
- #target{font-size:1.6rem;min-width:26rem}
- #status{font-size:1.2rem;color:#8a94a0;margin-top:auto}
+ html,body{margin:0;padding:0;height:100%;color:#eef2f6;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  background:radial-gradient(1400px 800px at 50% -10%, #1b2a3a 0%, #0b1016 60%);}
+ .wrap{display:flex;flex-direction:column;height:100%;padding:2.2rem 3.2rem;box-sizing:border-box;max-width:1100px;margin:0 auto;width:100%}
+ header{display:flex;align-items:center;justify-content:space-between;margin-bottom:2rem}
+ .brand{font-size:1.5rem;font-weight:700;letter-spacing:.03em;opacity:.9}
+ .badge{font-size:1.15rem;font-weight:600;text-transform:uppercase;letter-spacing:.12em;
+  padding:.55rem 1.3rem;border-radius:999px;background:#232f3d;color:#93a1b0;transition:all .3s}
+ .badge.playing{background:rgba(46,204,113,.16);color:#2ecc71;box-shadow:0 0 24px rgba(46,204,113,.25)}
+ .badge.connecting{background:rgba(241,196,15,.12);color:#f1c40f}
+ .hero{background:rgba(22,32,44,.7);border:1px solid #24303e;border-radius:24px;
+  padding:2rem 2.4rem;margin-bottom:1.4rem;backdrop-filter:blur(6px)}
+ .hero .state{font-size:3.2rem;font-weight:750;line-height:1.15}
+ .hero .sub{font-size:1.35rem;color:#8fa0b2;margin-top:.5rem}
+ .card{background:rgba(22,32,44,.7);border:1px solid #24303e;border-radius:24px;
+  padding:1.4rem 1.8rem;margin-bottom:1.4rem}
+ .label{font-size:.85rem;text-transform:uppercase;letter-spacing:.14em;color:#7f8fa1;margin-bottom:1rem}
+ .trow{display:flex;align-items:center;gap:1.2rem}
+ .tname{flex:1;font-size:1.9rem;font-weight:600;text-align:center}
+ .btn{border:0;border-radius:14px;background:#243140;color:#dfe6ee;cursor:pointer;
+  font-size:1.25rem;padding:.85rem 1.4rem;min-width:3.4rem;transition:transform .12s, background .2s, box-shadow .2s}
+ .btn:focus{outline:none;background:#2f4357;box-shadow:0 0 0 4px rgba(46,204,113,.55);transform:scale(1.05)}
+ .btn.small{font-size:1.1rem;padding:.7rem 1.2rem}
+ .btn.scan{background:#1d2936;color:#aab8c6;font-size:1.05rem}
+ #toggle{width:100%;font-size:1.9rem;font-weight:700;padding:1.3rem;border-radius:18px;
+  background:#1f7a3d;color:#fff;margin-bottom:1.2rem}
+ #toggle:focus{box-shadow:0 0 0 4px rgba(46,204,113,.55),0 8px 30px rgba(31,122,61,.4)}
+ #toggle.playing{background:#9c3232}
+ .crow{display:flex;align-items:center;gap:1.1rem}
+ .crow .barwrap{flex:1;height:10px;background:#1d2936;border-radius:999px;overflow:hidden}
+ .crow .bar{height:100%;width:40%;background:linear-gradient(90deg,#2ecc71,#58d68d);border-radius:999px;transition:width .3s}
+ .crow .volval{min-width:4.2rem;text-align:center;font-size:1.25rem;color:#aab8c6;font-variant-numeric:tabular-nums}
+ #status{font-size:1.05rem;color:#7f8fa1;margin-top:auto;padding-top:1rem;text-align:center;min-height:1.4rem}
 </style></head><body><div class="wrap">
- <h1>webOS TV → Cast</h1>
- <div><span id="badge" class="badge">…</span> <span id="title" class="dim" style="font-size:1.3rem;margin-left:1rem"></span></div>
- <div id="now" class="dim" style="font-size:1.5rem;margin-top:.6rem"></div>
- <div class="row">
-  <button class="btn" id="tprev">◀</button>
-  <div id="target" class="dim">…</div>
-  <button class="btn" id="tnext">▶</button>
-   <button class="btn" id="trefresh">↻</button>
+ <header>
+  <div class="brand">webOS TV → Cast</div>
+  <span id="badge" class="badge">…</span>
+ </header>
+ <div class="hero">
+  <div id="state" class="state">…</div>
+  <div id="sub" class="sub"></div>
  </div>
- <div class="row">
-  <button class="btn cast" id="toggle">▶ Cast</button>
-  <button class="btn" id="mute">Mute</button>
-  <button class="btn" id="vdown">Vol −</button>
-  <button class="btn" id="vup">Vol +</button>
+ <div class="card">
+  <div class="label">Cast target</div>
+  <div class="trow">
+   <button class="btn" id="tprev">◀</button>
+   <div class="tname" id="target">…</div>
+   <button class="btn" id="tnext">▶</button>
+   <button class="btn small scan" id="trefresh">Scan</button>
+  </div>
+ </div>
+ <div class="card">
+  <button id="toggle">▶ Cast</button>
+  <div class="crow">
+   <button class="btn" id="vdown">−</button>
+   <div class="barwrap"><div class="bar" id="bar"></div></div>
+   <span class="volval" id="volval">–</span>
+   <button class="btn" id="vup">+</button>
+   <button class="btn small" id="mute">Mute</button>
+  </div>
  </div>
  <div id="status"></div>
 </div>
@@ -46,15 +78,24 @@ function toast(m){$('status').textContent=m;}
 async function refresh(){
  const s=await api('status');
  st=s&&s.state?s:{};
- $('badge').textContent=st.state||'offline';
- $('badge').className='badge'+((st.state==='PLAYING')?' playing':'');
+ const stEl=$('badge');
+ if(st.state==='PLAYING'){stEl.textContent='Playing';stEl.className='badge playing';}
+ else if(st.state==='BUFFERING'||st.state==='UNKNOWN'){stEl.textContent='Connecting';stEl.className='badge connecting';}
+ else if(st.state==='idle'){stEl.textContent='Idle';stEl.className='badge';}
+ else{stEl.textContent='Offline';stEl.className='badge';}
  current=String(st.state).toUpperCase()==='IDLE'?'start':'stop';
- if(Date.now()>optimisticUntil){
-  setToggle(current==='start'?'play':'stop');
- }
- $('title').textContent=(st.state==='PLAYING'&&st.title)?st.title:'';
- $('now').textContent=(st.state==='PLAYING')?('Now: '+(st.source||'TV')):'';
+ if(Date.now()>optimisticUntil)setToggle(current==='start'?'play':'stop');
+ const state=$('state');
+ state.textContent=st.state==='PLAYING'?'Playing':(st.state==='idle'?'Ready':(st.state==='BUFFERING'||st.state==='UNKNOWN'?'Connecting…':'Offline'));
+ let sub=(st.state==='PLAYING'&&st.title)?st.title:'';
+ if(st.state==='PLAYING'&&st.source)sub+='  ·  Now: '+st.source;
+ else if(st.state==='idle')sub='Pick a target, press Cast';
+ $('sub').textContent=sub;
  $('mute').textContent=st.muted?'Unmute':'Mute';
+ if(typeof st.volume==='number'&&!isNaN(st.volume)){
+  $('bar').style.width=Math.round(st.volume*100)+'%';
+  $('volval').textContent=st.volume.toFixed(2);
+ }
  if(!$('status').textContent)toast('');
 }
 async function loadTargets(){
@@ -86,8 +127,8 @@ $('tnext').onclick=()=>{if(targets.length){ti=(ti+1)%targets.length;renderTarget
 $('trefresh').onclick=()=>{toast('rescanning devices…');loadTargets();};
 function setToggle(which){
  const t=$('toggle');
- if(which==='stop'){t.textContent='■ Stop';t.className='btn cast playing';}
- else{t.textContent='▶ Cast';t.className='btn cast';}
+ if(which==='stop'){t.textContent='■ Stop';t.className='playing';}
+ else{t.textContent='▶ Cast';t.className='';}
 }
 $('toggle').onclick=async()=>{
  if(current==='start'&&!currentTarget){
@@ -114,7 +155,8 @@ $('mute').onclick=async()=>{
 };
 function setVol(v){
  v=Math.min(1,Math.max(0,Math.round(v*10)/10));
- toast('volume '+v.toFixed(1)+'…');
+ $('bar').style.width=Math.round(v*100)+'%';
+ $('volval').textContent=v.toFixed(2);
  api('volume?value='+encodeURIComponent(v),{method:'POST'}).then(r=>{if(!r.ok)toast('Volume failed')});
 }
 $('vdown').onclick=()=>setVol((typeof st.volume==='number'?st.volume:0.4)-0.1);
@@ -144,6 +186,5 @@ document.addEventListener('keydown',e=>{
 });
 setTimeout(()=>{const b=$('toggle');if(b)b.focus();},600);
 setInterval(refresh,5000);
-
 refresh();loadTargets();
 </script></body></html>
