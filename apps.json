@@ -17,7 +17,7 @@
         "sourceUrl": "https://github.com/jrocharodrigues/webos-tv-audio-cast",
         "rootRequired": true,
         "ipkUrl": "https://github.com/jrocharodrigues/webos-tv-audio-cast/releases/download/webos-tv-cast-v1.0.2/com.github.jrocharodrigues.webostvcast_1.0.2_all.ipk",
-        "ipkHash": { "sha256": "21bdd4ed9ab0e922e9951923f2845079af41b295004649fa99cbf78697aec423" }
+        "ipkHash": { "sha256": "93ae1c212682f11746089d48b5133db010166920c2a40f304d62f7d280d83aa1" }
       }
     }
   ]
