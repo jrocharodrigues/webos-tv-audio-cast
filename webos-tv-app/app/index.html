@@ -3,9 +3,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>webOS TV Cast</title>
 <style>
+ body.dialog{background:transparent}
  body.dialog .hero{display:none}
  body.dialog .wrap{max-width:640px;justify-content:center;padding:1.2rem 1.6rem}
- body.dialog .card{padding:1.1rem 1.4rem;margin-bottom:1rem}
+ body.dialog .card{padding:1.1rem 1.4rem;margin-bottom:1rem;background:rgba(15,20,27,.94)}
  body.dialog #status{display:none}
  html,body{margin:0;padding:0;height:100%;color:#eef2f6;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
@@ -83,6 +84,14 @@ function applyDialog(p){
  if(p.mode === 'dialog' || (p.params && p.params.mode === 'dialog')){
   dialogMode = true;
   document.body.classList.add('dialog');
+  // floating transparent window, same mechanism as the eARC volume overlay
+  if(window.PalmSystem && PalmSystem.setWindowProperty){
+   try{ PalmSystem.setWindowProperty('_WEBOS_WINDOW_TYPE', '_WEBOS_WINDOW_TYPE_FLOATING'); }catch(e){}
+   try{ PalmSystem.setWindowProperty('needFocus', 'true'); }catch(e){}
+  }
+  if(window.PalmSystem && PalmSystem.setInputRegion){
+   try{ PalmSystem.setInputRegion([{x:0, y:0, width:1920, height:1080}]); }catch(e){}
+  }
  }
 }
 try{ applyDialog(new URLSearchParams(location.search).get('mode') === 'dialog' ? {mode:'dialog'} : null); }catch(e){}
