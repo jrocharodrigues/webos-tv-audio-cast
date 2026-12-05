@@ -30,6 +30,8 @@ DEV = os.environ.get("TV_DEV", "hw:0,10")
 PORT = 8081
 RATE = 48000
 CHUNK = 65536
+RING_FILE = "/tmp/webos-tv-native-ring.bin"
+RING_MAX = 40 * 1024 * 1024   # ~40MB (~260s) of persisted backlog
 KEEP = 600  # keep ~200s (~38MB) of chunks for an instant burst-fill
 
 def load_cfg():
@@ -93,6 +95,29 @@ _chunks = {}          # seq -> bytes
 _seq = 0
 _running = False
 
+def ring_file_append(data):
+    try:
+        size = os.path.getsize(RING_FILE) if os.path.exists(RING_FILE) else 0
+        if size >= RING_MAX:
+            open(RING_FILE, "wb").close()   # wrap: start a fresh backlog
+        with open(RING_FILE, "ab") as f:
+            f.write(data)
+    except Exception:
+        pass
+
+def ring_file_preload():
+    # seed the burst backlog from the previous run (survives restarts)
+    try:
+        data = open(RING_FILE, "rb").read()
+    except Exception:
+        return
+    global _seq
+    for i in range(0, len(data) - CHUNK + 1, CHUNK):
+        _seq += 1
+        _chunks[_seq] = data[i:i + CHUNK]
+    while len(_chunks) > KEEP:
+        del _chunks[min(_chunks)]
+
 def capture_loop():
     global _seq, _running
     args = ["arecord", "-D", DEV, "-f", "S16_LE", "-c", "2", "-r", str(RATE), "-t", "raw", "-"]
@@ -115,6 +140,7 @@ def capture_loop():
                     if len(_chunks) > KEEP:
                         for s in sorted(_chunks)[:-KEEP]:
                             del _chunks[s]
+                ring_file_append(data)
         except Exception:
             pass
         _running = False
@@ -638,6 +664,7 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     os.makedirs(DIR, exist_ok=True)
+    ring_file_preload()
     threading.Thread(target=capture_loop, daemon=True).start()
     threading.Thread(target=power_watch, daemon=True).start()
     threading.Thread(target=source_watch, daemon=True).start()
