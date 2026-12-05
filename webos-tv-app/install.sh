@@ -13,6 +13,9 @@ IPK="$ROOT/${APPID}_${VERSION}_arm.ipk"
 rm -rf "$WORK"
 mkdir -p "$WORK/usr/palm/applications/$APPID" "$WORK/control"
 cp -R "$ROOT/app/." "$WORK/usr/palm/applications/$APPID/"
+# strip macOS AppleDouble metadata files; keep tar from adding them back
+find "$WORK" -name '._*' -delete
+export COPYFILE_DISABLE=1
 
 cat > "$WORK/control/control" <<EOF
 Package: $APPID
@@ -50,12 +53,13 @@ with open(ipk, "wb") as f:
 print("built:", ipk)
 PYEOF
 
-scp "$IPK" "root@$TV:/tmp/webostvcast.ipk"
+# /tmp is per-app-jail on webOS — the install service cannot read files
+# there. Stage in /media/developer/apps (the dev-mode area it CAN read).
+ssh "root@$TV" "mkdir -p /media/developer/apps"
+scp "$IPK" "root@$TV:/media/developer/apps/webostvcast.ipk"
 
-# install with subscribe:true and capture the FULL async progress stream
-# (the first reply is only the subscription ack; the real result follows).
-echo "=== install stream:"
-ssh "root@$TV" "rm -f /tmp/webostvcast-install.log; ( luna-send -i -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/webostvcast.ipk\",\"subscribe\":true}' > /tmp/webostvcast-install.log 2>&1 & ); sleep 12; pkill -f 'luna-send -i' 2>/dev/null; cat /tmp/webostvcast-install.log"
+echo "=== install:"
+ssh "root@$TV" "luna-send -n 3 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/media/developer/apps/webostvcast.ipk\",\"subscribe\":true}'"
 
-echo "=== where did it land:"
-ssh "root@$TV" "find /media /var/palm /usr/palm -maxdepth 6 -iname '*webostvcast*' 2>/dev/null | head"
+echo "=== verify:"
+ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/ && echo '--- launch:' && luna-send -n 1 -f luna://com.webos.service.applicationManager/launch '{\"id\":\"$APPID\"}'"
