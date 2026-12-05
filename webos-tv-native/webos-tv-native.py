@@ -663,9 +663,9 @@ class H(BaseHTTPRequestHandler):
                                        "errorText": "service and method required"}, 400)
                 try:
                     out = subprocess.run(
-                        ["luna-send", "-w", "10", "-n", "1", "-f",
+                        ["luna-send", "-w", "30", "-n", "1", "-f",
                          "luna://%s/%s" % (svc, mth), pay],
-                        capture_output=True, text=True, timeout=15)
+                        capture_output=True, text=True, timeout=40)
                     self._json({"returnValue": True, "out": (out.stdout or "")[:20000]})
                 except Exception as e:
                     self._json({"returnValue": False, "errorText": str(e)})

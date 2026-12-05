@@ -1,10 +1,8 @@
 cmake_minimum_required(VERSION 3.10)
-project(tvcast-overlay C)
-set(CMAKE_C_STANDARD 11)
+project(tvcast-overlay CXX)
+set(CMAKE_CXX_STANDARD 11)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED sdl2)
-add_executable(tvcast-overlay src/main.c)
-target_include_directories(tvcast-overlay PRIVATE ${SDL2_INCLUDE_DIRS})
-# static SDL2: the TV has no libSDL2; only libc-family deps remain
-target_link_libraries(tvcast-overlay
-  -Wl,-Bstatic ${SDL2_LIBRARY_DIRS}/libSDL2.a -Wl,-Bdynamic m dl pthread rt)
+pkg_check_modules(GLIB REQUIRED glib-2.0)
+add_executable(tvcast-overlay src/main.cpp)
+target_include_directories(tvcast-overlay PRIVATE ${GLIB_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(tvcast-overlay -Wl,--allow-shlib-undefined wayland-client ${GLIB_LIBRARIES} luna-service2 rt /Users/jrodrigues/Developer/research_development/lgroot/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot/usr/lib/liblsm-connector.so stdc++)

@@ -84,6 +84,37 @@ Next increment:
 4. then probe the window-type property channel (SDL_webOSExportedSetProperty
    equivalents: `_WEBOS_WINDOW_TYPE`, alpha) for the floating transparent card
 
+## Milestone-1 status (live findings)
+
+Working now:
+- Helper `/api/luna` endpoint: install/remove were silently failing because the
+  helper's luna-send used `-w 10` — appinstalld needs up to ~30s. Fixed (30s).
+- The overlay app (own id `com.github.jrocharodrigues.webostvcastoverlay`,
+  type native) installs cleanly: dev/remove → scrub opkg status → dev/install
+  with a FRESH ipk filename (appinstalld caches by URL). Verify by file size.
+- LS2 handshake works under SAM: LSRegister + registerNativeApp →
+  reply `{"returnValue":true,"message":"registered"}` (non-blocking pump
+  required — a blocking wl_display_dispatch starves the LS2 mainloop).
+- `liblsm-connector.so.1` is LG's official client lib (pulled from the TV into
+  the SDK sysroot; SONAME liblsm-connector.so.1; symbols versioned `@@Base`;
+  needs `-Wl,--allow-shlib-undefined` to link against the older sysroot libs).
+  Namespace is `Wayland::Foreign` (NOT Wayland7) — misread cost a cycle.
+
+Blocker (current): `Wayland::Foreign::initialize()` segfaults (root AND under
+SAM); `LSM::Connector::registerID(appId,pid)` segfaults if called without it;
+`getDisplay()/getSurface()` return NULL before init; `attachSurface()` returns
+false gracefully. Likely the caller must connect + bind globals first and hand
+them in (`Foreign::setCompositor(wl_compositor*)` exists) before initialize,
+or an init step is missing. No gdb in the SDK; no core on the TV to debug with.
+
+Next probes (in order):
+1. wl_display_connect + registry roundtrip → Foreign::setCompositor(comp)
+   → Foreign::initialize() → registerID.
+2. Find the real header: grep GitHub for `liblsm-connector` / `wl_webos_shell`
+   (other homebrew native projects may vendor it).
+3. Recover the private protocol from libwayland-webos-client interface tables
+   and skip the connector entirely.
+
 ## Build
 
 ```sh
