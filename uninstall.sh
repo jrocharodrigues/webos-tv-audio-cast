@@ -32,6 +32,8 @@ rm -rf "/media/developer/apps/usr/palm/applications/$APPID" \
 rm -f /media/developer/apps/webostvcast.ipk \
       /tmp/webos-tv-native-cast.pid /tmp/webos-tv-native-cast.log \
       /tmp/test-wav.sh /tmp/webostvcast-install.log
+rm -rf /media/developer/apps/var/lib/opkg/info/com.github.jrocharodrigues.webostvcast* \
+       /media/developer/apps/var/lib/opkg/info/com.github.jrocharodrigues.tvcast*
 rm -f /var/lib/webosbrew/init.d/70-webos-tv-native-cast \
       /var/lib/webosbrew/init.d/70-webos-tv-audio-cast
 
