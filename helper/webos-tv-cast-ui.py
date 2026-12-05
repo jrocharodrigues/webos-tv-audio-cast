@@ -69,7 +69,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
   <div id="nowSub" class="label" style="margin:.4rem 0 0">waiting for backend…</div>
  </div>
  <div class="card">
-  <div class="label">Cast target</div>
+  <div class="label" style="display:flex;justify-content:space-between;align-items:center">Cast target <button id="trefresh" class="pill">↻ rescan</button></div>
   <div id="targets" class="pills">scanning…</div>
  </div>
  <div class="card controls">
@@ -126,11 +126,12 @@ $('vol').onchange=e=>{const v=e.target.value;
  clearTimeout(volTimer);volTimer=setTimeout(async()=>{
   const r=await api('volume?value='+encodeURIComponent(v),{method:'POST'});
   if(!r.ok)toast('Volume failed: '+(r.error||''),true);},250);};
+$('trefresh').onclick=()=>{toast('Rescanning devices…');loadTargets();};
 async function loadTargets(){
  const el=$('targets');
- el.innerHTML='<span class="chip">scanning…</span>';
+ if(!el.children.length)el.innerHTML='<span class="chip">scanning…</span>';
  const t=await api('targets');
- if(!t||!t.targets||!t.targets.length){el.innerHTML='<span class="chip">no devices found</span>';return;}
+ if(!t||!t.targets||!t.targets.length){if(!el.children.length)el.innerHTML='<span class="chip">no devices found</span>';return;}
  currentTarget=t.current||null;
  el.innerHTML='';
  const playing=lastStatus&&String(lastStatus.state).toUpperCase()==='PLAYING';
@@ -168,7 +169,6 @@ async function refresh(){
  $('latChip').textContent=s.age!=null?('~'+s.age+'s behind live'):'';
 }
 setInterval(refresh,4000);
-setInterval(loadTargets,15000);
 refresh();loadTargets();
 </script></body></html>"""
 
