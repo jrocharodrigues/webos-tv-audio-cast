@@ -5,9 +5,10 @@ set -e
 
 TV="${1:?usage: sh uninstall.sh <TV_IP>}"
 APPID=com.github.jrocharodrigues.webostvcast
+APPID2=com.github.jrocharodrigues.webostvcast2
 OLDAPPID=com.github.jrocharodrigues.tvcast
 
-ssh "root@$TV" "APPID=$APPID OLDAPPID=$OLDAPPID sh -s" <<'EOF'
+ssh "root@$TV" "APPID=$APPID APPID2=$APPID2 OLDAPPID=$OLDAPPID sh -s" <<'EOF'
 echo "== 1) stop every helper instance + captures (self-safe /proc scan)"
 for d in /proc/[0-9]*; do
   [ -r "$d/cmdline" ] || continue
@@ -21,6 +22,7 @@ sleep 2
 
 echo "== 2) remove the app(s)"
 luna-send -n 1 -f luna://com.webos.appInstallService/dev/remove "{\"id\":\"$APPID\"}" 2>/dev/null || true
+luna-send -n 1 -f luna://com.webos.appInstallService/dev/remove "{\"id\":\"$APPID2\"}" 2>/dev/null || true
 luna-send -n 1 -f luna://com.webos.appInstallService/dev/remove "{\"id\":\"$OLDAPPID\"}" 2>/dev/null || true
 sleep 2
 
@@ -28,6 +30,8 @@ echo "== 3) remove files"
 rm -rf /home/root/webos-tv-cast
 rm -rf "/media/developer/apps/usr/palm/applications/$APPID" \
        "/media/developer/apps/usr/palm/applications/._$APPID" \
+       "/media/developer/apps/usr/palm/applications/$APPID2" \
+       "/media/developer/apps/usr/palm/applications/._$APPID2" \
        "/media/developer/apps/usr/palm/applications/$OLDAPPID" \
        "/media/developer/apps/usr/palm/applications/._$OLDAPPID"
 rm -f /media/developer/apps/webostvcast.ipk \
