@@ -221,7 +221,16 @@ def discovered_targets(timeout=8):
         if a:
             host_port = a.group(1)
             host, _, port = host_port.rpartition(":")
-        targets.append({"name": m.group(1), "host": host or None, "port": port or "8009"})
+        d = re.search(r'device="([^"]*)"', line)
+        model = d.group(1) if d else ""
+        if "Group" in model:
+            typ = "group"
+        elif "Audio" in model:
+            typ = "audio"
+        else:
+            typ = "tv"
+        targets.append({"name": m.group(1), "host": host or None,
+                        "port": port or "8009", "type": typ})
     return targets
 
 def gc_status():
@@ -423,7 +432,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  <div class="card controls">
   <button id="toggle">▶ Play</button>
   <div class="volwrap">
-   <span>🔊</span>
+   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9v6h4l6 4V5L7 9H3z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>
    <input type="range" id="vol" min="0" max="1" step="0.02" value="0.4">
    <span id="volVal">0.40</span>
   </div>
@@ -436,6 +445,11 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
+const ICONS={
+ tv:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/></svg>',
+ audio:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9v6h4l6 4V5L7 9H3z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>',
+ group:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 2v4h3l4 3V1L6 4H3z"/><path d="M12 4a3 3 0 0 1 0 4"/><path d="M3 12v4h3l4 3v-8l-4 3H3z"/><path d="M12 14a3 3 0 0 1 0 4"/></svg>'
+};
 let toastTimer=null,lastStatus=null,current='start',currentTarget=null,optimisticUntil=0,playing=false;
 function toast(msg,err){const t=$('toast');t.textContent=msg;t.className=err?'err':'';
  t.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.opacity=0,2600);}
@@ -510,7 +524,7 @@ async function loadTargets(force){
   const b=document.createElement('button');
   b.className='pill';
   b.dataset.name=x.name;
-  b.innerHTML='<span>'+x.name+'</span><span class="hint"></span>';
+  b.innerHTML='<span style="display:flex;align-items:center;gap:.6rem">'+ICONS[x.type||'tv']+'<span>'+x.name+'</span></span><span class="hint"></span>';
   b.onclick=()=>castTo(x.name);
   el.appendChild(b);
  }
