@@ -74,10 +74,14 @@ if echo "$INSTALL_OUT" | grep -q '"errorText"'; then
 fi
 echo "install: ok"
 
-sleep 2
-if ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/index.html >/dev/null 2>&1"; then
-  echo "files: ok"
-else
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  if ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/index.html >/dev/null 2>&1"; then
+    echo "files: ok"
+    break
+  fi
+  sleep 3
+done
+if ! ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/index.html >/dev/null 2>&1"; then
   echo "files: MISSING"
   exit 1
 fi
