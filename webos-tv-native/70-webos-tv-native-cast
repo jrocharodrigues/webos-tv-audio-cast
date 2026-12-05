@@ -1,48 +1,23 @@
 #!/bin/sh
-# webos-tv-native — the single authority for the helper process.
-#   boot (no args)  : start DELAYED, fully detached (setsid, 15s) — never
-#                     blocks early boot and survives hook cleanup
-#   restart          : kill ANY existing instance, then start fresh now
-DIR=/home/root/webos-tv-cast
+# webos-tv-native — minimal boot service (same pattern as established
+# Homebrew apps): pidfile + cmdline check, plain background start.
+DIR=$(dirname "$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")")
+# when installed as a symlink from init.d, the real script lives in the app
+[ -f "$DIR/webos-tv-native.py" ] || DIR=/home/root/webos-tv-cast
+PY="$DIR/webos-tv-native.py"
 LOG=/tmp/webos-tv-native-cast.log
 PIDFILE=/tmp/webos-tv-native-cast.pid
-echo "boot hook ran: $(date)" >> "$LOG"
 
-kill_all() {
-  for d in /proc/[0-9]*; do
-    [ -r "$d/cmdline" ] || continue
-    c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
-    case "$c" in
-      *python3*webos-tv-native.p[y]*) kill "${d#/proc/}" 2>/dev/null && echo "killed ${d#/proc/}" ;;
-    esac
-  done
-  killall arecord 2>/dev/null
-  sleep 2
-}
-
-is_running() {
-  for d in /proc/[0-9]*; do
-    [ -r "$d/cmdline" ] || continue
-    c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
-    case "$c" in
-      *python3*webos-tv-native.p[y]*) return 0 ;;
-    esac
-  done
-  return 1
-}
-
-if [ "$1" = "restart" ]; then
-  kill_all
-elif is_running; then
-  exit 0
+if [ -f "$PIDFILE" ]; then
+  pid=$(cat "$PIDFILE" 2>/dev/null)
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null \
+     && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q webos-tv-native; then
+    exit 0
+  fi
 fi
 
+[ -f "$PY" ] || exit 1
 mkdir -p "$DIR/bin"
-if [ "$1" = "restart" ]; then
-  /usr/bin/python3 "$DIR/webos-tv-native.py" </dev/null >>"$LOG" 2>&1 &
-  echo $! > "$PIDFILE"
-else
-  # boot: setsid + background — survives the hook runner's cleanup
-  setsid sh -c "sleep 15; echo \$\$ > '$PIDFILE'; exec /usr/bin/python3 '$DIR/webos-tv-native.py' </dev/null >>'$LOG' 2>&1" &
-fi
+/usr/bin/python3 "$PY" </dev/null >>"$LOG" 2>&1 &
+echo $! > "$PIDFILE"
 exit 0

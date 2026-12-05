@@ -1,28 +1,28 @@
 #!/bin/sh
-# Build the self-contained Homebrew IPK (app + helper + ARM sender +
-# init.d service + postinst) and the apps.json repo manifest.
+# Build the self-contained Homebrew IPK the way established Homebrew apps do:
+#   - runtime files live INSIDE the app dir (usr/palm/applications/<id>/runtime)
+#   - the init.d entry is a SYMLINK into the runtime dir
+#   - nothing ships to /home/root or /var (opkg must never touch root's home)
 # Usage: sh build.sh
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/.."
 APPID=com.github.jrocharodrigues.webostvcast
-VERSION=1.0.4
+VERSION=1.0.5
 WORK="$HERE/.build"
 IPK="$HERE/${APPID}_${VERSION}_all.ipk"
 BIN="$ROOT/webos-tv-native/go-chromecast-arm"
 [ -f "$BIN" ] || { echo "missing webos-tv-native/go-chromecast-arm"; exit 1; }
 
 rm -rf "$WORK"
-mkdir -p "$WORK/usr/palm/applications/$APPID" \
-         "$WORK/home/root/webos-tv-cast/bin" \
-         "$WORK/var/lib/webosbrew/init.d" \
-         "$WORK/control"
+RUNTIME="$WORK/usr/palm/applications/$APPID/runtime"
+mkdir -p "$RUNTIME/bin" "$WORK/control"
 
 cp -R "$ROOT/webos-tv-app/app/." "$WORK/usr/palm/applications/$APPID/"
-cp "$ROOT/webos-tv-native/webos-tv-native.py" "$WORK/home/root/webos-tv-cast/webos-tv-native.py"
-cp "$BIN" "$WORK/home/root/webos-tv-cast/bin/go-chromecast"
-cp "$ROOT/webos-tv-native/70-webos-tv-native-cast" "$WORK/var/lib/webosbrew/init.d/70-webos-tv-native-cast"
-chmod -R a+rX "$WORK/usr" "$WORK/home" "$WORK/var"
+cp "$ROOT/webos-tv-native/webos-tv-native.py" "$RUNTIME/webos-tv-native.py"
+cp "$BIN" "$RUNTIME/bin/go-chromecast"
+cp "$ROOT/webos-tv-native/70-webos-tv-native-cast" "$RUNTIME/70-webos-tv-native-cast"
+chmod -R a+rX "$WORK/usr"
 
 cat > "$WORK/control/control" <<EOF
 Package: $APPID
@@ -39,51 +39,60 @@ EOF
 
 cat > "$WORK/control/postinst" <<'PEOF'
 #!/bin/sh
-chmod 0755 /home/root/webos-tv-cast/bin/go-chromecast 2>/dev/null
-chmod 0755 /var/lib/webosbrew/init.d/70-webos-tv-native-cast 2>/dev/null
-mkdir -p /home/root/webos-tv-cast
-[ -f /home/root/webos-tv-cast/webos-tv-cast-send.json ] || \
-  printf '{"device": null, "tv_name": null, "host_ip": null, "auto_start": false}\n' \
-  > /home/root/webos-tv-cast/webos-tv-cast-send.json
+APP=/media/developer/apps/usr/palm/applications/com.github.jrocharodrigues.webostvcast
+chmod 0755 "$APP/runtime/70-webos-tv-native-cast" "$APP/runtime/bin/go-chromecast" 2>/dev/null
+mkdir -p /var/lib/webosbrew/init.d
+ln -sf "$APP/runtime/70-webos-tv-native-cast" /var/lib/webosbrew/init.d/70-webos-tv-native-cast
 /var/lib/webosbrew/init.d/70-webos-tv-native-cast
 exit 0
 PEOF
 chmod 0755 "$WORK/control/postinst"
 
-# proven local builders: python ustar tars + GNU ar
-python3 - "$WORK" "$IPK" <<'PYEOF'
+# tars: root-owned, plus the init.d SYMLINK into the runtime dir
+python3 - "$WORK" "$IPK" "$APPID" <<'PYEOF'
 import io, os, sys, tarfile
-work, ipk = sys.argv[1], sys.argv[2]
+work, ipk, appid = sys.argv[1], sys.argv[2], sys.argv[3]
 
-def build(tarname, entries):
+def build(tarname, entries, symlinks=None):
     buf = io.BytesIO()
     tf = tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.USTAR_FORMAT)
     for path, arcname in entries:
         ti = tf.gettarinfo(path, arcname=arcname)
-        ti.uid = 1001
-        ti.gid = 1001
+        ti.uid = 0
+        ti.gid = 0
         ti.uname = ""
         ti.gname = ""
         ti.mtime = 1795560088
         if ti.isdir():
-            ti.mode = 0o777
+            ti.mode = 0o755
         else:
             ti.mode = 0o755 if os.access(path, os.X_OK) else 0o644
         data = open(path, "rb").read() if ti.isfile() else None
         tf.addfile(ti, io.BytesIO(data) if data is not None else None)
+    for arcname, target in (symlinks or []):
+        ti = tarfile.TarInfo(arcname)
+        ti.type = tarfile.SYMTYPE
+        ti.linkname = target
+        ti.uid = 0
+        ti.gid = 0
+        ti.mtime = 1795560088
+        ti.mode = 0o777
+        tf.addfile(ti)
     tf.close()
     open(os.path.join(work, tarname), "wb").write(buf.getvalue())
 
 build("control.tar.gz", [(os.path.join(work, "control", n), n)
                          for n in ("control", "postinst")])
 entries = []
-for root in ("usr", "home", "var"):
-    for dirpath, _dirnames, filenames in os.walk(os.path.join(work, root)):
-        entries.append((dirpath, os.path.relpath(dirpath, work)))
-        for fn in filenames:
-            entries.append((os.path.join(dirpath, fn),
-                            os.path.relpath(os.path.join(dirpath, fn), work)))
-build("data.tar.gz", entries)
+for dirpath, _dirnames, filenames in os.walk(os.path.join(work, "usr")):
+    entries.append((dirpath, os.path.relpath(dirpath, work)))
+    for fn in filenames:
+        entries.append((os.path.join(dirpath, fn),
+                        os.path.relpath(os.path.join(dirpath, fn), work)))
+build("data.tar.gz", entries, symlinks=[
+    ("var/lib/webosbrew/init.d/70-webos-tv-native-cast",
+     "/media/developer/apps/usr/palm/applications/%s/runtime/70-webos-tv-native-cast" % appid),
+])
 
 open(os.path.join(work, "debian-binary"), "w").write("2.0\n")
 members = ["debian-binary", "control.tar.gz", "data.tar.gz"]
@@ -98,7 +107,7 @@ for m in members:
     with open(os.path.join(work, m), "rb") as f:
         out += entry(m, f.read())
 open(ipk, "wb").write(out)
-print("ipk built:", ipk, os.path.getsize(ipk))
+print("ipk built:", os.path.basename(ipk), os.path.getsize(ipk))
 PYEOF
 
 # repo manifest
@@ -129,9 +138,8 @@ cat > "$ROOT/apps.json" <<EOF
   ]
 }
 EOF
-echo "apps.json written (repo root)"
+echo "apps.json written"
 echo
 echo "publish:"
 echo "  gh release create webos-tv-cast-v$VERSION '$IPK' --title 'webOS TV Cast v$VERSION'"
-echo "  gh release upload webos-tv-cast-v$VERSION '$IPK' --clobber"
-echo "  git push origin main:gh-pages   (after pushing apps.json to main, enable Pages on the repo)"
+echo "  git push origin main:gh-pages"

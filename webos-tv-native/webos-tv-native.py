@@ -23,7 +23,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-DIR = "/home/root/webos-tv-cast"
+# install-location independent: the app's own directory (works whether
+# installed under /home/root/webos-tv-cast or inside the app bundle runtime/)
+DIR = os.path.dirname(os.path.abspath(__file__))
 CFG = DIR + "/webos-tv-cast-send.json"
 GCBIN = DIR + "/bin/go-chromecast"
 DEV = os.environ.get("TV_DEV", "hw:0,10")
