@@ -654,7 +654,22 @@ class H(BaseHTTPRequestHandler):
         q = parse_qs(urlparse(self.path).query)
         name = urlparse(self.path).path[len("/api/"):]
         try:
-            if name == "status":
+            if name == "luna":
+                svc = (q.get("service") or [""])[0]
+                mth = (q.get("method") or [""])[0]
+                pay = (q.get("payload") or ["{}"])[0]
+                if not svc or not mth:
+                    return self._json({"returnValue": False,
+                                       "errorText": "service and method required"}, 400)
+                try:
+                    out = subprocess.run(
+                        ["luna-send", "-w", "10", "-n", "1", "-f",
+                         "luna://%s/%s" % (svc, mth), pay],
+                        capture_output=True, text=True, timeout=15)
+                    self._json({"returnValue": True, "out": (out.stdout or "")[:20000]})
+                except Exception as e:
+                    self._json({"returnValue": False, "errorText": str(e)})
+            elif name == "status":
                 cfg = load_cfg()
                 if not cfg.get("device"):
                     s = {"state": "idle", "title": None, "volume": None, "muted": None}
