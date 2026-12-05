@@ -103,7 +103,7 @@ PYEOF
 
 # repo manifest
 SHA=$(shasum -a 256 "$IPK" | awk '{print $1}')
-cat > "$HERE/apps.json" <<EOF
+cat > "$ROOT/apps.json" <<EOF
 {
   "paging": { "page": 1, "count": 1, "maxPage": 1, "itemsTotal": 1 },
   "packages": [
@@ -128,7 +128,7 @@ cat > "$HERE/apps.json" <<EOF
   ]
 }
 EOF
-echo "apps.json written"
+echo "apps.json written (repo root)"
 echo
 echo "publish:"
 echo "  gh release create webos-tv-cast-v$VERSION '$IPK' --title 'webOS TV Cast v$VERSION'"
