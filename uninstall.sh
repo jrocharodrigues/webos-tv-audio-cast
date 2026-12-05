@@ -27,7 +27,7 @@ luna-send -n 1 -f luna://com.webos.appInstallService/dev/remove "{\"id\":\"$OLDA
 sleep 2
 
 echo "== 3) remove files"
-rm -rf /home/root/webos-tv-cast
+rm -rf /home/root/webos-tv-cast   # legacy manual-install layout (pre-runtime)
 rm -rf "/media/developer/apps/usr/palm/applications/$APPID" \
        "/media/developer/apps/usr/palm/applications/._$APPID" \
        "/media/developer/apps/usr/palm/applications/$APPID2" \

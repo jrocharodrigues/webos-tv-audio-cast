@@ -1,5 +1,6 @@
 #!/bin/sh
-# Install webos-tv-native on the rooted webOS TV (run on your Mac).
+# Install the webOS TV Cast runtime the way established Homebrew apps do:
+# files live INSIDE the app dir, the init.d entry is a symlink into it.
 # Usage: sh install.sh <TV_IP> [--auto-start]
 set -e
 
@@ -14,6 +15,9 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$TV" ] || { echo "usage: sh install.sh <TV_IP> [--auto-start]"; exit 1; }
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+APPID=com.github.jrocharodrigues.webostvcast
+APP=/media/developer/apps/usr/palm/applications/$APPID
+RUNTIME=$APP/runtime
 
 if [ ! -f "$ROOT/go-chromecast-arm" ]; then
   echo "downloading go-chromecast-arm (release asset)..."
@@ -22,31 +26,22 @@ if [ ! -f "$ROOT/go-chromecast-arm" ]; then
   chmod +x "$ROOT/go-chromecast-arm"
 fi
 
-ssh "root@$TV" "mkdir -p /home/root/webos-tv-cast/bin"
-scp "$ROOT/webos-tv-native.py" "root@$TV:/home/root/webos-tv-cast/webos-tv-native.py"
-# remove the target first: scp cannot overwrite a file that is being
-# executed (ETXTBSY), and a cast command may be mid-flight.
-ssh "root@$TV" "rm -f /home/root/webos-tv-cast/bin/go-chromecast"
-scp "$ROOT/go-chromecast-arm" "root@$TV:/home/root/webos-tv-cast/bin/go-chromecast"
-ssh "root@$TV" "chmod 0755 /home/root/webos-tv-cast/bin/go-chromecast"
-AUTOSTART_BOOL=false
-[ "$AUTOSTART" = "on" ] && AUTOSTART_BOOL=true
-# device is picked at cast time; the TV name comes from the TV itself.
-# host_ip = the TV's own address (the installer already has it) so the
-# CCA is told a URL it can actually reach.
-printf '{"device": null, "tv_name": null, "host_ip": "%s", "auto_start": %s}\n' \
-  "$TV" "$AUTOSTART_BOOL" \
-  | ssh "root@$TV" "cat > /home/root/webos-tv-cast/webos-tv-cast-send.json"
+# the app must be installed first (its dir is where the runtime lives)
+if ! ssh "root@$TV" "ls $APP/index.html >/dev/null 2>&1"; then
+  echo "app not installed — run: cd ../webos-tv-app && sh install.sh $TV"
+  exit 1
+fi
 
-# kill the container-era daemon (it pushes PCM to the old helper) — we capture locally now
-ssh "root@$TV" "kill \$(ps -w | grep 'init.d/70-webos-tv-audio-cast\$' | grep -v grep | awk '{print \$1}') \$(pidof arecord) 2>/dev/null; true"
-
-scp "$ROOT/70-webos-tv-native-cast" "root@$TV:/var/lib/webosbrew/init.d/70-webos-tv-native-cast"
-ssh "root@$TV" "chmod +x /var/lib/webosbrew/init.d/70-webos-tv-native-cast"
-# restart through the init script — it is the single process authority
-# (kills any stale instance via a self-safe /proc scan, then starts).
-ssh "root@$TV" "mkdir -p /var/lib/webosbrew/init.d && /var/lib/webosbrew/init.d/70-webos-tv-native-cast restart"
-sleep 3
-
+ssh "root@$TV" "mkdir -p $RUNTIME/bin"
+scp "$ROOT/webos-tv-native.py" "root@$TV:$RUNTIME/webos-tv-native.py"
+ssh "root@$TV" "rm -f $RUNTIME/bin/go-chromecast"
+scp "$ROOT/go-chromecast-arm" "root@$TV:$RUNTIME/bin/go-chromecast"
+scp "$ROOT/70-webos-tv-native-cast" "root@$TV:$RUNTIME/70-webos-tv-native-cast"
+ssh "root@$TV" "chmod 0755 $RUNTIME/bin/go-chromecast $RUNTIME/70-webos-tv-native-cast; \
+  [ -f $RUNTIME/webos-tv-cast-send.json ] || printf '{\"device\": null, \"tv_name\": null, \"host_ip\": \"%s\", \"auto_start\": %s}\n' '$TV' '$([ "$AUTOSTART" = on ] && echo true || echo false)' > $RUNTIME/webos-tv-cast-send.json; \
+  mkdir -p /var/lib/webosbrew/init.d; \
+  ln -sf $RUNTIME/70-webos-tv-native-cast /var/lib/webosbrew/init.d/70-webos-tv-native-cast; \
+  /var/lib/webosbrew/init.d/70-webos-tv-native-cast"
+sleep 2
 echo "installed. Web UI: http://$TV:8081"
 echo "check log:  ssh root@$TV 'tail -20 /tmp/webos-tv-native-cast.log'"

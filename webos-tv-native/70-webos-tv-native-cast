@@ -2,8 +2,6 @@
 # webos-tv-native — minimal boot service (same pattern as established
 # Homebrew apps): pidfile + cmdline check, plain background start.
 DIR=$(dirname "$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")")
-# when installed as a symlink from init.d, the real script lives in the app
-[ -f "$DIR/webos-tv-native.py" ] || DIR=/home/root/webos-tv-cast
 PY="$DIR/webos-tv-native.py"
 LOG=/tmp/webos-tv-native-cast.log
 PIDFILE=/tmp/webos-tv-native-cast.pid
