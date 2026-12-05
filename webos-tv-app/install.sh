@@ -16,6 +16,9 @@ cp -R "$ROOT/app/." "$WORK/usr/palm/applications/$APPID/"
 # strip macOS AppleDouble metadata files; keep tar from adding them back
 find "$WORK" -name '._*' -delete
 export COPYFILE_DISABLE=1
+# normalize permissions: world-readable files, traversable dirs
+# (Mac source files are 0600 — webOS's app process must be able to read them)
+chmod -R a+rX "$WORK/usr"
 
 cat > "$WORK/control/control" <<EOF
 Package: $APPID
