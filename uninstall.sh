@@ -36,7 +36,7 @@ rm -rf "/media/developer/apps/usr/palm/applications/$APPID" \
        "/media/developer/apps/usr/palm/applications/._$OLDAPPID"
 rm -f /media/developer/apps/webostvcast.ipk \
       /tmp/webos-tv-native-cast.pid /tmp/webos-tv-native-cast.log \
-      /tmp/test-wav.sh /tmp/webostvcast-install.log
+      /tmp/test-wav.sh /tmp/webostvcast-install.log /tmp/webos-tv-native-ring.bin
 rm -rf /media/developer/apps/var/lib/opkg/info/com.github.jrocharodrigues.webostvcast* \
        /media/developer/apps/var/lib/opkg/info/com.github.jrocharodrigues.tvcast*
 # strip the opkg status blocks too — dev/remove leaves them behind, and a
