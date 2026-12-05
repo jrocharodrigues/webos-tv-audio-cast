@@ -55,7 +55,7 @@ scp "$IPK" "root@$TV:/tmp/webostvcast.ipk"
 # install with subscribe:true and print the service's own response
 INSTALL_RESP=$(ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/webostvcast.ipk\",\"subscribe\":true}'")
 echo "$INSTALL_RESP"
-echo "$INSTALL_RESP" | grep -q '"returnValue":true' || {
+echo "$INSTALL_RESP" | grep -q '"returnValue"[[:space:]]*:[[:space:]]*true' || {
   echo "INSTALL FAILED — response above"; exit 1; }
 sleep 2
 

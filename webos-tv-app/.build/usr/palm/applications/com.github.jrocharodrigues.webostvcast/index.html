@@ -1,0 +1,112 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>webOS TV Cast</title>
+<style>
+ html,body{margin:0;padding:0;background:#0f141a;color:#e8eaed;font-family:system-ui,sans-serif;height:100%}
+ .wrap{display:flex;flex-direction:column;height:100%;padding:2rem 3rem;box-sizing:border-box}
+ h1{font-size:2.2rem;margin:0 0 .8rem}
+ .badge{font-size:1.4rem;padding:.4rem 1rem;border-radius:1rem;background:#37414c;display:inline-block}
+ .badge.playing{background:#1f7a3d}
+ .row{display:flex;align-items:center;gap:1.5rem;margin:1.2rem 0}
+ .btn{font-size:1.6rem;padding:1rem 2rem;border:0;border-radius:.8rem;background:#37414c;color:#fff;cursor:pointer}
+ .btn:focus{outline:4px solid #2ecc71;outline-offset:2px}
+ .btn.cast{background:#1f7a3d;min-width:14rem}
+ .btn.cast.playing{background:#8c2f2f}
+ .dim{color:#8a94a0}
+ #target{font-size:1.6rem;min-width:26rem}
+ #status{font-size:1.2rem;color:#8a94a0;margin-top:auto}
+</style></head><body><div class="wrap">
+ <h1>webOS TV → Cast</h1>
+ <div><span id="badge" class="badge">…</span> <span id="title" class="dim" style="font-size:1.3rem;margin-left:1rem"></span></div>
+ <div id="now" class="dim" style="font-size:1.5rem;margin-top:.6rem"></div>
+ <div class="row">
+  <button class="btn" id="tprev">◀</button>
+  <div id="target" class="dim">…</div>
+  <button class="btn" id="tnext">▶</button>
+ </div>
+ <div class="row">
+  <button class="btn cast" id="toggle">▶ Cast</button>
+  <button class="btn" id="mute">Mute</button>
+  <button class="btn" id="vdown">Vol −</button>
+  <button class="btn" id="vup">Vol +</button>
+ </div>
+ <div id="status"></div>
+</div>
+<script>
+const BASE='http://127.0.0.1:8081';   // webos-tv-native: the helper runs on the TV itself
+let st={},targets=[],ti=0,current='start',currentTarget=null;
+const $=id=>document.getElementById(id);
+async function api(p,o){
+ try{const r=await fetch(BASE+'/api/'+p,o||{method:'GET'});return await r.json();}
+ catch(e){return {ok:false,error:String(e)}}
+}
+function toast(m){$('status').textContent=m;}
+async function refresh(){
+ const s=await api('status');
+ st=s&&s.state?s:{};
+ $('badge').textContent=st.state||'offline';
+ $('badge').className='badge'+((st.state==='PLAYING')?' playing':'');
+ current=String(st.state).toUpperCase()==='IDLE'?'start':'stop';
+ const t=$('toggle');
+ t.textContent=current==='start'?'▶ Cast':'■ Stop';
+ t.className='btn cast'+(current==='start'?'':' playing');
+ $('title').textContent=(st.state==='PLAYING'&&st.title)?st.title:'';
+ $('now').textContent=(st.state==='PLAYING')?('Now: '+(st.source||'TV')):'';
+ $('mute').textContent=st.muted?'Unmute':'Mute';
+ if(!$('status').textContent)toast('');
+}
+async function loadTargets(){
+ const t=await api('targets');
+ if(t&&t.targets&&t.targets.length){
+  targets=t.targets;
+  currentTarget=t.current||null;
+  const cur=t.current||'';
+  const i=targets.findIndex(x=>x.name===cur);
+  if(i>=0)ti=i;
+  renderTarget();
+ }
+}
+function renderTarget(){
+ const x=targets[ti];
+ $('target').textContent=x?(x.name+'   ('+x.host+')'):'no targets';
+}
+async function commitTarget(){
+ const x=targets[ti];
+ if(!x)return;
+ toast('switching to '+x.name+'…');
+ const r=await api('select?target='+encodeURIComponent(x.name),{method:'POST'});
+ if(r.ok){currentTarget=x.name;toast('Target: '+x.name);}
+ else toast('Select failed: '+(r.error||''));
+ refresh();
+}
+$('tprev').onclick=()=>{if(targets.length){ti=(ti-1+targets.length)%targets.length;renderTarget();commitTarget();}};
+$('tnext').onclick=()=>{if(targets.length){ti=(ti+1)%targets.length;renderTarget();commitTarget();}};
+$('toggle').onclick=async()=>{
+ if(current==='start'&&!currentTarget){
+  if(targets.length){toast('using '+targets[ti].name+'…');await commitTarget();}
+  else{toast('no cast targets found');return;}
+  if(!currentTarget)return;
+ }
+ toast(current==='start'?'starting…':'stopping…');
+ const r=await api(current,{method:'POST'});
+ toast(r.ok?(current==='start'?'Casting started':'Stopped'):('Failed: '+(r.error||r.out||'')));
+ refresh();
+};
+$('mute').onclick=async()=>{
+ const target=st.muted?'off':'on';
+ const r=await api('mute?state='+target,{method:'POST'});
+ toast(r.ok?(target==='on'?'Muted':'Unmuted'):'Mute failed');
+ refresh();
+};
+function setVol(v){
+ v=Math.min(1,Math.max(0,Math.round(v*10)/10));
+ toast('volume '+v.toFixed(1)+'…');
+ api('volume?value='+encodeURIComponent(v),{method:'POST'}).then(r=>{if(!r.ok)toast('Volume failed')});
+}
+$('vdown').onclick=()=>setVol((typeof st.volume==='number'?st.volume:0.4)-0.1);
+$('vup').onclick=()=>setVol((typeof st.volume==='number'?st.volume:0.4)+0.1);
+setInterval(refresh,5000);
+setInterval(loadTargets,20000);
+refresh();loadTargets();
+</script></body></html>

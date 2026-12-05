@@ -1,0 +1,7 @@
+Package: com.github.jrocharodrigues.webostvcast
+Version: 1.0.0
+Section: misc
+Priority: optional
+Architecture: arm
+Maintainer: jrocharodrigues <jrocharodrigues@users.noreply.github.com>
+Description: webOS TV Cast — cast TV audio to Chromecast devices
