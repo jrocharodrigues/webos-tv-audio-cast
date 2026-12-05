@@ -53,9 +53,9 @@ python3 - "$WORK" "$IPK" "$APPID" <<'PYEOF'
 import io, os, sys, tarfile
 work, ipk, appid = sys.argv[1], sys.argv[2], sys.argv[3]
 
-def build(tarname, entries, symlinks=None):
+def build(tarname, entries, symlinks=None, fmt=tarfile.USTAR_FORMAT):
     buf = io.BytesIO()
-    tf = tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.USTAR_FORMAT)
+    tf = tarfile.open(fileobj=buf, mode="w:gz", format=fmt)
     for path, arcname in entries:
         ti = tf.gettarinfo(path, arcname=arcname)
         ti.uid = 0
@@ -89,7 +89,8 @@ for dirpath, _dirnames, filenames in os.walk(os.path.join(work, "usr")):
     for fn in filenames:
         entries.append((os.path.join(dirpath, fn),
                         os.path.relpath(os.path.join(dirpath, fn), work)))
-build("data.tar.gz", entries, symlinks=[
+# PAX format: the absolute symlink target exceeds ustar's 100-char limit
+build("data.tar.gz", entries, fmt=tarfile.PAX_FORMAT, symlinks=[
     ("var/lib/webosbrew/init.d/70-webos-tv-native-cast",
      "/media/developer/apps/usr/palm/applications/%s/runtime/70-webos-tv-native-cast" % appid),
 ])
