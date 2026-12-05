@@ -379,23 +379,24 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  .state.playing{background:rgba(46,204,113,.15);color:#2ecc71}
  .state.connecting{background:rgba(241,196,15,.12);color:#f1c40f}
  .card{background:#161d26;border:1px solid #232d3a;border-radius:16px;padding:1.2rem;margin-bottom:1rem}
- .now-title{font-size:1.9rem;font-weight:650}
- .label{font-size:.75rem;text-transform:uppercase;letter-spacing:.1em;color:#8a94a0;margin-bottom:.7rem}
- .pills{display:flex;flex-wrap:wrap;gap:.45rem}
- .pill{padding:.45rem .95rem;border-radius:999px;background:#22303e;color:#cfd6dd;cursor:pointer;
-  border:1px solid transparent;font-size:.92rem;transition:all .15s}
+ .now-title{font-size:1.6rem;font-weight:650}
+ .label{font-size:.75rem;text-transform:uppercase;letter-spacing:.1em;color:#8a94a0;margin-bottom:.7rem;
+  display:flex;justify-content:space-between;align-items:center}
+ .pills{display:flex;flex-direction:column;gap:.45rem}
+ .pill{padding:.8rem 1rem;border-radius:12px;background:#22303e;color:#cfd6dd;cursor:pointer;
+  border:1px solid transparent;font-size:1.05rem;text-align:left;transition:all .15s}
  .pill:hover{border-color:#3d4d5f;background:#283747}
  .pill.active{background:#1f7a3d;border-color:#2ecc71;color:#fff}
- .pill.playing::after{content:" ▶";font-size:.75rem;opacity:.85}
+ .pill.selected{border-color:#4a5866}
+ .pill .hint{font-size:.75rem;opacity:.65;margin-left:.6rem}
  .controls{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
- #toggle{flex:1;min-width:170px;font-size:1.15rem;font-weight:600;padding:.9rem 1rem;border:0;
+ #toggle{flex:1;min-width:150px;font-size:1.15rem;font-weight:600;padding:.9rem 1rem;border:0;
   border-radius:12px;background:#1f7a3d;color:#fff;cursor:pointer;transition:all .15s}
  #toggle:hover{filter:brightness(1.1)}
  #toggle.playing{background:#8c2f2f}
  #mute{background:#26323f;border:0;color:#cfd6dd;border-radius:10px;padding:.8rem 1.1rem;cursor:pointer}
  #mute:hover{background:#2d3c4d}
- .volwrap{display:flex;align-items:center;gap:.6rem;flex:2;min-width:200px}
- .volwrap .vl{opacity:.8}
+ .volwrap{display:flex;align-items:center;gap:.6rem;flex:2;min-width:170px}
  input[type=range]{flex:1;accent-color:#2ecc71}
  #volVal{min-width:2.6rem;text-align:right;font-variant-numeric:tabular-nums;color:#9aa4af}
  footer{display:flex;gap:.5rem;flex-wrap:wrap}
@@ -415,13 +416,13 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
   <div id="nowSub" class="label" style="margin:.4rem 0 0">waiting…</div>
  </div>
  <div class="card">
-  <div class="label" style="display:flex;justify-content:space-between;align-items:center">Cast target <button id="trefresh" class="pill">↻ rescan</button></div>
+  <div class="label">Cast target — tap to play <button id="trefresh" class="pill" style="padding:.3rem .8rem">↻ rescan</button></div>
   <div id="targets" class="pills">scanning…</div>
  </div>
  <div class="card controls">
-  <button id="toggle">▶ Cast</button>
+  <button id="toggle">▶ Play</button>
   <div class="volwrap">
-   <span class="vl">🔊</span>
+   <span>🔊</span>
    <input type="range" id="vol" min="0" max="1" step="0.02" value="0.4">
    <span id="volVal">0.40</span>
   </div>
@@ -434,12 +435,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
-let toastTimer=null,lastStatus=null,current='start',optimisticUntil=0;
-function setToggle(which){
- const t=$('toggle');
- if(which==='stop'){t.textContent='■ Stop';t.className='playing';}
- else{t.textContent='▶ Cast';t.className='';}
-}
+let toastTimer=null,lastStatus=null,current='start',currentTarget=null,optimisticUntil=0,playing=false;
 function toast(msg,err){const t=$('toast');t.textContent=msg;t.className=err?'err':'';
  t.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.opacity=0,2600);}
 async function api(path,opts){
@@ -447,29 +443,49 @@ async function api(path,opts){
  catch(e){return {ok:false,error:String(e)}}
 }
 function busy(b,on){b.disabled=on;b.style.opacity=on?.5:1}
-function setState(s){
- const st=$('state');
- const p=String(s.state||'offline').toUpperCase();
- if(p==='PLAYING'){st.textContent='Playing';st.className='state playing';}
- else if(p==='BUFFERING'||p==='UNKNOWN'){st.textContent='Connecting';st.className='state connecting';}
- else if(p==='IDLE'){st.textContent='Idle';st.className='state';}
- else{st.textContent='Offline';st.className='state';}
- current=p==='IDLE'?'start':'stop';
- if(Date.now()>optimisticUntil){
-  setToggle(current==='start'?'play':'stop');
+function setPlaying(on){
+ playing=on;
+ const t=$('toggle');
+ if(on){t.textContent='■ Stop';t.className='playing';}
+ else{t.textContent='▶ Play';t.className='';}
+}
+function renderPills(){
+ const el=$('targets');
+ Array.from(el.children).forEach(b=>{
+  const n=b.dataset.name;
+  b.className='pill'+(playing&&n===currentTarget?' active':(n===currentTarget?' selected':''));
+  const h=b.querySelector('.hint');
+  if(h)h.textContent=playing&&n===currentTarget?'▶ playing':'';
+ });
+}
+async function castTo(name){
+ toast('Casting to '+name+'…');
+ if(playing){await api('stop',{method:'POST'});}
+ const r1=await api('select?target='+encodeURIComponent(name),{method:'POST'});
+ if(!r1.ok){toast('Select failed: '+(r1.error||''),true);return;}
+ currentTarget=name;
+ const r2=await api('start',{method:'POST'});
+ if(r2.ok){
+  setPlaying(true);optimisticUntil=Date.now()+10000;
+  toast('Playing on '+name);
+ } else {
+  toast('Failed: '+(r2.error||r2.out||''),true);
  }
+ renderPills();refresh();
 }
 $('toggle').onclick=async()=>{const b=$('toggle');busy(b,true);
- const was=current;
- const r=await api(was,{method:'POST'});busy(b,false);
- if(r.ok){
-  setToggle(was==='start'?'stop':'play');
-  optimisticUntil=Date.now()+10000;   // hold this until status confirms or time passes
-  toast(was==='start'?'Casting started':'Stopped');
+ if(playing){
+  const r=await api('stop',{method:'POST'});
+  if(r.ok){setPlaying(false);toast('Stopped');}else toast('Stop failed',true);
+  renderPills();
  } else {
-  toast('Failed: '+(r.error||r.out||'unknown'),true);
+  if(!currentTarget){toast('Pick a cast target above',true);busy(b,false);return;}
+  const r=await api('start',{method:'POST'});
+  if(r.ok){setPlaying(true);optimisticUntil=Date.now()+10000;toast('Playing on '+currentTarget);}
+  else toast('Failed: '+(r.error||r.out||''),true);
+  renderPills();
  }
- refresh();};
+ busy(b,false);refresh();};
 $('mute').onclick=async()=>{const b=$('mute');busy(b,true);
  const target=(lastStatus&&lastStatus.muted)?'off':'on';
  const r=await api('mute?state='+target,{method:'POST'});busy(b,false);
@@ -487,30 +503,42 @@ async function loadTargets(force){
  if(!el.children.length)el.innerHTML='<span class="chip">scanning…</span>';
  const t=await api('targets'+(force?'?refresh=1':''));
  if(!t||!t.targets||!t.targets.length){if(!el.children.length)el.innerHTML='<span class="chip">no devices found</span>';return;}
+ currentTarget=t.current||currentTarget;
  el.innerHTML='';
- const playing=lastStatus&&String(lastStatus.state).toUpperCase()==='PLAYING';
  for(const x of t.targets){
   const b=document.createElement('button');
-  const active=x.name===t.current;
-  b.className='pill'+(active?' active':'')+(playing&&active?' playing':'');
-  b.textContent=x.name;
-  b.onclick=async()=>{
-   toast('Switching to '+x.name+'…');
-   const r=await api('select?target='+encodeURIComponent(x.name),{method:'POST'});
-   toast(r.ok?('Target: '+x.name):('Select failed: '+(r.error||'')),!r.ok);
-   refresh();loadTargets();
-  };
+  b.className='pill';
+  b.dataset.name=x.name;
+  b.innerHTML='<span>'+x.name+'</span><span class="hint"></span>';
+  b.onclick=()=>castTo(x.name);
   el.appendChild(b);
+ }
+ renderPills();
+}
+function setState(s){
+ const st=$('state');
+ const p=String(s.state||'offline').toUpperCase();
+ if(p==='PLAYING'){st.textContent='Playing';st.className='state playing';}
+ else if(p==='BUFFERING'||p==='UNKNOWN'){st.textContent='Connecting';st.className='state connecting';}
+ else if(p==='IDLE'){st.textContent='Idle';st.className='state';}
+ else{st.textContent='Offline';st.className='state';}
+ current=p==='IDLE'?'start':'stop';
+ if(Date.now()>optimisticUntil){
+  const live=(p!=='IDLE'&&p!=='OFFLINE');
+  setPlaying(live);
  }
 }
 async function refresh(){
  const s=await api('status');
  if(!s||!s.state){setState({state:'offline'});
-  $('nowTitle').textContent='—';$('nowSub').textContent='backend offline';return;}
+  $('nowTitle').textContent='—';
+  $('nowSub').textContent=s&&s.error?('backend: '+s.error):'backend offline';
+  $('mute').textContent='Mute';
+  return;}
  lastStatus=s;
  setState(s);
  $('nowTitle').textContent=(s.state==='PLAYING'&&s.title)?s.title:(s.state==='idle'?'Ready':'Connecting…');
- $('nowSub').textContent=s.state==='idle'?'Nothing playing':('Now: '+(s.source||'TV')+' · streaming to the device');
+ $('nowSub').textContent=s.state==='idle'?'Pick a target below':('Now: '+(s.source||'TV'));
  $('mute').textContent=s.muted?'Unmute':'Mute';
  if(typeof s.volume==='number'&&!isNaN(s.volume)&&document.activeElement!==$('vol')){$('vol').value=s.volume;$('volVal').textContent=s.volume.toFixed(2);}
  $('encChip').textContent=s.capture?'capture: running':'capture: restarting';
@@ -518,6 +546,7 @@ async function refresh(){
 setInterval(refresh,4000);
 refresh();loadTargets();
 </script></body></html>"""
+
 
 # --- HTTP server -------------------------------------------------------------
 class H(BaseHTTPRequestHandler):
