@@ -52,14 +52,10 @@ PYEOF
 
 scp "$IPK" "root@$TV:/tmp/webostvcast.ipk"
 
-# install with subscribe:true and print the service's own response
-INSTALL_RESP=$(ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/webostvcast.ipk\",\"subscribe\":true}'")
-echo "$INSTALL_RESP"
-echo "$INSTALL_RESP" | grep -q '"returnValue"[[:space:]]*:[[:space:]]*true' || {
-  echo "INSTALL FAILED — response above"; exit 1; }
-sleep 2
+# install with subscribe:true and capture the FULL async progress stream
+# (the first reply is only the subscription ack; the real result follows).
+echo "=== install stream:"
+ssh "root@$TV" "rm -f /tmp/webostvcast-install.log; ( luna-send -i -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/webostvcast.ipk\",\"subscribe\":true}' > /tmp/webostvcast-install.log 2>&1 & ); sleep 12; pkill -f 'luna-send -i' 2>/dev/null; cat /tmp/webostvcast-install.log"
 
-echo "verify installed:"
-ssh "root@$TV" "ls /media/cryptofs/apps/usr/palm/applications/ 2>/dev/null | grep -i webostvcast || ls /usr/palm/applications/ 2>/dev/null | grep -i webostvcast || echo 'app dir NOT FOUND'"
-echo "launch:"
-ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.service.applicationManager/launch '{\"id\":\"$APPID\"}'"
+echo "=== where did it land:"
+ssh "root@$TV" "find /media /var/palm /usr/palm -maxdepth 6 -iname '*webostvcast*' 2>/dev/null | head"
