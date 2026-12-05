@@ -408,7 +408,12 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
-let toastTimer=null,lastStatus=null,current='start';
+let toastTimer=null,lastStatus=null,current='start',optimisticUntil=0;
+function setToggle(which){
+ const t=$('toggle');
+ if(which==='stop'){t.textContent='■ Stop';t.className='playing';}
+ else{t.textContent='▶ Cast';t.className='';}
+}
 function toast(msg,err){const t=$('toast');t.textContent=msg;t.className=err?'err':'';
  t.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.opacity=0,2600);}
 async function api(path,opts){
@@ -424,13 +429,20 @@ function setState(s){
  else if(p==='IDLE'){st.textContent='Idle';st.className='state';}
  else{st.textContent='Offline';st.className='state';}
  current=p==='IDLE'?'start':'stop';
- const t=$('toggle');
- t.textContent=current==='start'?'▶ Cast':'■ Stop';
- t.className=current==='start'?'':'playing';
+ if(Date.now()>optimisticUntil){
+  setToggle(current==='start'?'play':'stop');
+ }
 }
 $('toggle').onclick=async()=>{const b=$('toggle');busy(b,true);
- const r=await api(current,{method:'POST'});busy(b,false);
- toast(r.ok?(current==='start'?'Casting started':'Stopped'):('Failed: '+(r.error||r.out||'unknown')),!r.ok);
+ const was=current;
+ const r=await api(was,{method:'POST'});busy(b,false);
+ if(r.ok){
+  setToggle(was==='start'?'stop':'play');
+  optimisticUntil=Date.now()+10000;   // hold this until status confirms or time passes
+  toast(was==='start'?'Casting started':'Stopped');
+ } else {
+  toast('Failed: '+(r.error||r.out||'unknown'),true);
+ }
  refresh();};
 $('mute').onclick=async()=>{const b=$('mute');busy(b,true);
  const target=(lastStatus&&lastStatus.muted)?'off':'on';

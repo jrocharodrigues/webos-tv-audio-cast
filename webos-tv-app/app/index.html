@@ -36,7 +36,7 @@
 </div>
 <script>
 const BASE='http://127.0.0.1:8081';   // webos-tv-native: the helper runs on the TV itself
-let st={},targets=[],ti=0,current='start',currentTarget=null;
+let st={},targets=[],ti=0,current='start',currentTarget=null,optimisticUntil=0;
 const $=id=>document.getElementById(id);
 async function api(p,o){
  try{const r=await fetch(BASE+'/api/'+p,o||{method:'GET'});return await r.json();}
@@ -49,9 +49,9 @@ async function refresh(){
  $('badge').textContent=st.state||'offline';
  $('badge').className='badge'+((st.state==='PLAYING')?' playing':'');
  current=String(st.state).toUpperCase()==='IDLE'?'start':'stop';
- const t=$('toggle');
- t.textContent=current==='start'?'▶ Cast':'■ Stop';
- t.className='btn cast'+(current==='start'?'':' playing');
+ if(Date.now()>optimisticUntil){
+  setToggle(current==='start'?'play':'stop');
+ }
  $('title').textContent=(st.state==='PLAYING'&&st.title)?st.title:'';
  $('now').textContent=(st.state==='PLAYING')?('Now: '+(st.source||'TV')):'';
  $('mute').textContent=st.muted?'Unmute':'Mute';
@@ -84,15 +84,26 @@ async function commitTarget(){
 $('tprev').onclick=()=>{if(targets.length){ti=(ti-1+targets.length)%targets.length;renderTarget();commitTarget();}};
 $('tnext').onclick=()=>{if(targets.length){ti=(ti+1)%targets.length;renderTarget();commitTarget();}};
 $('trefresh').onclick=()=>{toast('rescanning devices…');loadTargets();};
+function setToggle(which){
+ const t=$('toggle');
+ if(which==='stop'){t.textContent='■ Stop';t.className='btn cast playing';}
+ else{t.textContent='▶ Cast';t.className='btn cast';}
+}
 $('toggle').onclick=async()=>{
  if(current==='start'&&!currentTarget){
   if(targets.length){toast('using '+targets[ti].name+'…');await commitTarget();}
   else{toast('no cast targets found');return;}
   if(!currentTarget)return;
  }
- toast(current==='start'?'starting…':'stopping…');
- const r=await api(current,{method:'POST'});
- toast(r.ok?(current==='start'?'Casting started':'Stopped'):('Failed: '+(r.error||r.out||'')));
+ const was=current;
+ const r=await api(was,{method:'POST'});
+ if(r.ok){
+  setToggle(was==='start'?'stop':'play');
+  optimisticUntil=Date.now()+10000;
+  toast(was==='start'?'Casting started':'Stopped');
+ } else {
+  toast('Failed: '+(r.error||r.out||''));
+ }
  refresh();
 };
 $('mute').onclick=async()=>{
