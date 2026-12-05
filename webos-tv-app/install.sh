@@ -36,10 +36,38 @@ webOS-Package-Format-Version: 2
 webOS-Packager-Version: x.y.x
 EOF
 
-# dirs 777 like the known-good package (ownership stays as bsdtar writes it)
-find "$WORK" -type d -exec chmod 777 {} \;
-( cd "$WORK/control" && tar czf "$WORK/control.tar.gz" control )
-( cd "$WORK" && tar czf "$WORK/data.tar.gz" usr )
+# build the tars in Python: exact control over ownership (1001:1001,
+# like the known-good package) and modes (dirs 777, files 644).
+python3 - "$WORK" <<'TAREOF'
+import io, os, sys, tarfile
+work = sys.argv[1]
+
+def build(tarname, entries):
+    buf = io.BytesIO()
+    tf = tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.USTAR_FORMAT)
+    for path, arcname in entries:
+        ti = tf.gettarinfo(path, arcname=arcname)
+        ti.uid = 1001
+        ti.gid = 1001
+        ti.uname = ""
+        ti.gname = ""
+        ti.mtime = 0
+        ti.mode = 0o777 if ti.isdir() else 0o644
+        data = open(path, "rb").read() if ti.isfile() else None
+        tf.addfile(ti, io.BytesIO(data) if data is not None else None)
+    tf.close()
+    open(os.path.join(work, tarname), "wb").write(buf.getvalue())
+
+build("control.tar.gz", [(os.path.join(work, "control", "control"), "control")])
+entries = []
+for dirpath, _dirnames, filenames in os.walk(os.path.join(work, "usr")):
+    entries.append((dirpath, os.path.relpath(dirpath, work)))
+    for fn in filenames:
+        entries.append((os.path.join(dirpath, fn),
+                        os.path.relpath(os.path.join(dirpath, fn), work)))
+build("data.tar.gz", entries)
+print("tars built (python, 1001:1001)")
+TAREOF
 
 # Build a GNU-format ar archive (webOS's IPK parser does not accept
 # the BSD ar format macOS's /usr/bin/ar produces). Pure Python, no deps.
