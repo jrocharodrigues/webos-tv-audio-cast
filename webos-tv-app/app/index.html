@@ -3,6 +3,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>webOS TV Cast</title>
 <style>
+ body.dialog .hero{display:none}
+ body.dialog .wrap{max-width:640px;justify-content:center;padding:1.2rem 1.6rem}
+ body.dialog .card{padding:1.1rem 1.4rem;margin-bottom:1rem}
  html,body{margin:0;padding:0;height:100%;color:#eef2f6;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   background:radial-gradient(1400px 800px at 50% -10%, #1b2a3a 0%, #0b1016 60%);}
@@ -71,6 +74,13 @@
 </div>
 <script>
 const BASE='http://127.0.0.1:8081';   // webos-tv-native: the helper runs on the TV itself
+// dialog mode: launched via a remote-key shortcut (InputHook etc.)
+let dialogMode = false;
+try{ dialogMode = new URLSearchParams(location.search).get('mode')==='dialog'; }catch(e){}
+if(!dialogMode && window.PalmSystem && PalmSystem.launchParams){
+ try{ const p = JSON.parse(PalmSystem.launchParams); dialogMode = p.mode==='dialog'; }catch(e){}
+}
+if(dialogMode) document.body.classList.add('dialog');
 const APPID='com.github.jrocharodrigues.webostvcast';
 // root actions go through the Homebrew Channel's own service,
 // same as established apps (no boot hooks, no init.d — nothing runs at boot)
@@ -227,6 +237,9 @@ document.addEventListener('keydown',e=>{
  else if(e.key==='Enter'){
   const el=document.activeElement;
   if(el&&el.tagName==='BUTTON'){e.preventDefault();el.click();}
+ }
+ else if((e.keyCode===461||e.key==='Backspace')&&dialogMode){
+  e.preventDefault(); window.close();
  }
 });
 setTimeout(()=>{const b=$('toggle');if(b)b.focus();},600);
