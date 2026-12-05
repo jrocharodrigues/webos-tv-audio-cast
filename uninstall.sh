@@ -69,7 +69,3 @@ find /home/root /media/developer/apps /var/lib/webosbrew -maxdepth 6 \
 echo "--- port 8081:"
 netstat -tln 2>/dev/null | grep 8081 || echo "  free"
 echo "CLEAN"
-echo
-echo "NOTE: if you plan to REINSTALL afterwards, reboot the TV first —"
-echo "      webOS fails IPKG installs that follow an app removal until reboot."
-echo

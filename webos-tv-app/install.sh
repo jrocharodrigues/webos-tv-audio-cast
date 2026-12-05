@@ -85,22 +85,22 @@ echo "=== install:"
 ssh "root@$TV" "luna-send -n 3 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/media/developer/apps/webostvcast.ipk\",\"subscribe\":true}'" | grep -E 'returnValue|errorText|state' || true
 
 echo "=== files:"
-for i in 1 2 3 4 5 6 7 8 9 10; do
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   if ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/index.html >/dev/null 2>&1"; then
     echo "files: ok"
     break
   fi
-  sleep 3
+  sleep 1
 done
 ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/index.html >/dev/null 2>&1" || { echo "files: MISSING"; exit 1; }
 
 echo "=== launch:"
-for i in 1 2 3 4 5 6; do
+for i in 1 2 3 4 5 6 7 8 9 10; do
   R=$(ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.service.applicationManager/launch '{\"id\":\"$APPID\"}'")
   if echo "$R" | grep -q '"returnValue":true'; then
     echo "launched: ok"
     exit 0
   fi
-  sleep 3
+  sleep 1
 done
 echo "launched: no (open it from the TV app list)"
