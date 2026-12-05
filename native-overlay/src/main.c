@@ -76,21 +76,20 @@ int main(void) {
     surface = wl_compositor_create_surface(compositor);
     shell_surface = wl_shell_get_shell_surface(shell, surface);
     wl_shell_surface_set_toplevel(shell_surface);
-    wl_shell_surface_set_fullscreen(shell_surface,
-        WL_SHELL_SURFACE_FULLSCREEN_METHOD_DEFAULT, 0, NULL);
+    
 
     struct wl_seat *seat = NULL;
     /* seat comes from registry too; grab it in a second pass below */
     wl_display_roundtrip(display);
 
-    if (create_shm_buffer(1920, 1080) != 0) { fprintf(stderr, "shm failed\n"); return 1; }
+    if (create_shm_buffer(720, 360) != 0) { fprintf(stderr, "shm failed\n"); return 1; }
     /* fully transparent, one opaque card in the middle */
-    for (int i = 0; i < 1920 * 1080; i++) pixels[i] = 0x00000000;
-    for (int y = 400; y < 680; y++)
-        for (int x = 660; x < 1260; x++)
-            pixels[y * 1920 + x] = 0xFF151C26;  /* ARGB: opaque #151C26 */
+    for (int i = 0; i < 720 * 360; i++) pixels[i] = 0x00000000;
+    for (int y = 40; y < 320; y++)
+        for (int x = 40; x < 680; x++)
+            pixels[y * 720 + x] = 0xFF151C26;  /* ARGB: opaque #151C26 */
     wl_surface_attach(surface, buffer, 0, 0);
-    wl_surface_damage(surface, 0, 0, 1920, 1080);
+    wl_surface_damage(surface, 0, 0, 720, 360);
     wl_surface_commit(surface);
 
     while (running && wl_display_dispatch(display) != -1) { }
