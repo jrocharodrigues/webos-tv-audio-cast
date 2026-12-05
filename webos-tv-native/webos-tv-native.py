@@ -449,7 +449,7 @@ const $=id=>document.getElementById(id);
 const ICONS={
  tv:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/></svg>',
  audio:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="12" height="16" rx="2"/><circle cx="11" cy="8" r="2.5"/><circle cx="11" cy="14.5" r="1.3"/></svg>',
- group:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="1.5" width="10" height="9" rx="1.5"/><circle cx="12" cy="4.5" r="1.6"/><circle cx="12" cy="7.5" r=".9"/><rect x="7" y="13.5" width="10" height="9" rx="1.5"/><circle cx="12" cy="16.5" r="1.6"/><circle cx="12" cy="19.5" r=".9"/></svg>'
+ group:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="2.5" y="2.5" width="11" height="15" rx="2" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="12.5" r="1" stroke="currentColor" stroke-width="1.4"/><path fill="currentColor" fill-rule="evenodd" d="M12.5 6.5h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2zM13.8 11a2.2 2.2 0 1 0 4.4 0 2.2 2.2 0 1 0-4.4 0zM14.9 16.5a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 1 0-2.2 0z"/></svg>'
 };
 let toastTimer=null,lastStatus=null,current='start',currentTarget=null,optimisticUntil=0,playing=false;
 function toast(msg,err){const t=$('toast');t.textContent=msg;t.className=err?'err':'';
