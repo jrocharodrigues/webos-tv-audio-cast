@@ -10,7 +10,8 @@ LOG=/tmp/webos-tv-native-cast.log
 for d in /proc/[0-9]*; do
   c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
   case "$c" in
-    *webos-tv-native.py*) exit 0 ;;
+    # the [y] class keeps this script's own command line from matching itself
+    *python3*webos-tv-native.p[y]*) exit 0 ;;
   esac
 done
 
