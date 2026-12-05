@@ -5,3 +5,5 @@ tvcap-*.wav
 tvcap-*.raw
 tvcap-*.err
 webos-tv-native/go-chromecast-arm
+webosbrew-repo/.build/
+webosbrew-repo/*.ipk
