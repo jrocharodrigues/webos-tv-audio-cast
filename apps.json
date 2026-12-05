@@ -5,6 +5,7 @@
       "id": "com.github.jrocharodrigues.webostvcast",
       "title": "webOS TV Cast",
       "description": "Cast your TV's audio to any Chromecast device or group, by name.",
+      "shortDescription": "Cast your TV's audio to any Chromecast device or group, by name. Pick a speaker at cast time, control volume and mute from the TV, and switch targets on the fly.",
       "iconUri": "https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/webos-tv-app/app/icon.png",
       "manifest": {
         "id": "com.github.jrocharodrigues.webostvcast",
@@ -16,7 +17,7 @@
         "sourceUrl": "https://github.com/jrocharodrigues/webos-tv-audio-cast",
         "rootRequired": true,
         "ipkUrl": "https://github.com/jrocharodrigues/webos-tv-audio-cast/releases/download/webos-tv-cast-v1.0.1/com.github.jrocharodrigues.webostvcast_1.0.1_all.ipk",
-        "ipkHash": { "sha256": "322cbe51a1048b8046dc566fdcb1959778c93fd3a1ae56a885f723cc4f20eaea" }
+        "ipkHash": { "sha256": "3b1d3e2e195fc93aff971dbbe119db02f2f2674ee2bbe32225fd99849a582e0c" }
       }
     }
   ]

@@ -111,6 +111,7 @@ cat > "$ROOT/apps.json" <<EOF
       "id": "$APPID",
       "title": "webOS TV Cast",
       "description": "Cast your TV's audio to any Chromecast device or group, by name.",
+      "shortDescription": "Cast your TV's audio to any Chromecast device or group, by name. Pick a speaker at cast time, control volume and mute from the TV, and switch targets on the fly.",
       "iconUri": "https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/webos-tv-app/app/icon.png",
       "manifest": {
         "id": "$APPID",
