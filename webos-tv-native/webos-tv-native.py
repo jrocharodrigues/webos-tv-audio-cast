@@ -30,7 +30,7 @@ DEV = os.environ.get("TV_DEV", "hw:0,10")
 PORT = 8081
 RATE = 48000
 CHUNK = 65536
-KEEP = 240  # keep ~80s of chunks in the ring (burst-fill for fast receiver start)
+KEEP = 600  # keep ~200s (~38MB) of chunks for an instant burst-fill
 
 def load_cfg():
     try:
