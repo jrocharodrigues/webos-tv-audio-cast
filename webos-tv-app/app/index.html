@@ -106,6 +106,30 @@ function setVol(v){
 }
 $('vdown').onclick=()=>setVol((typeof st.volume==='number'?st.volume:0.4)-0.1);
 $('vup').onclick=()=>setVol((typeof st.volume==='number'?st.volume:0.4)+0.1);
+// Remote control: explicit D-pad focus movement + OK to press
+// (webOS automatic spatial navigation is unreliable in homebrew web apps).
+function navButtons(){
+ return Array.from(document.querySelectorAll('button')).filter(b=>b.offsetParent!==null);
+}
+document.addEventListener('keydown',e=>{
+ const list=navButtons();
+ let i=list.indexOf(document.activeElement);
+ if(e.key==='ArrowDown'||e.key==='ArrowRight'){
+  e.preventDefault();
+  if(!list.length)return;
+  i=(i<0?-1:i);i=(i+1)%list.length;list[i].focus();
+ }
+ else if(e.key==='ArrowUp'||e.key==='ArrowLeft'){
+  e.preventDefault();
+  if(!list.length)return;
+  i=(i<0?list.length-1:i);i=(i-1+list.length)%list.length;list[i].focus();
+ }
+ else if(e.key==='Enter'){
+  const el=document.activeElement;
+  if(el&&el.tagName==='BUTTON'){e.preventDefault();el.click();}
+ }
+});
+setTimeout(()=>{const b=$('toggle');if(b)b.focus();},600);
 setInterval(refresh,5000);
 setInterval(loadTargets,20000);
 refresh();loadTargets();
