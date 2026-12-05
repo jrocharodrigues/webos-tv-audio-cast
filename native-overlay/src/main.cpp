@@ -8,12 +8,15 @@
 #include <stdarg.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <poll.h>
+#include <errno.h>
 #include <sys/mman.h>
 #include <string>
 #include <wayland-client.h>
 #include <glib.h>
 #include <luna-service2/lunaservice.h>
 #include "webos-shell-client-protocol.h"
+#include "webos-foreign-client-protocol.h"
 
 #define APPID "com.github.jrocharodrigues.webostvcastoverlay"
 #define LOGF "/tmp/tvcast-overlay.log"
@@ -33,6 +36,7 @@ static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct wl_seat *seat;
 static struct wl_webos_shell *webos_shell;
+static struct wl_webos_foreign *webos_foreign;
 static struct wl_webos_shell_surface *shell_surface;
 static struct wl_shell *wl_shell_legacy;
 static struct wl_shell_surface *legacy_shell_surface;
@@ -41,13 +45,83 @@ static uint32_t *pixels;
 static int running = 1;
 static LSHandle *ls = NULL;
 
+static void keyboard_keymap(void *d, struct wl_keyboard *kb, uint32_t fmt, int32_t fd, uint32_t size) {
+    (void)d; (void)kb; (void)fmt; (void)size;
+    if (fd >= 0) close(fd);
+}
+static void keyboard_enter(void *d, struct wl_keyboard *kb, uint32_t serial,
+                           struct wl_surface *s, struct wl_array *keys) {
+    (void)d; (void)kb; (void)serial; (void)s; (void)keys;
+    logmsg("tvcast: keyboard enter\n");
+}
+static void keyboard_leave(void *d, struct wl_keyboard *kb, uint32_t serial, struct wl_surface *s) {
+    (void)d; (void)kb; (void)serial; (void)s;
+    logmsg("tvcast: keyboard leave\n");
+}
 static void keyboard_key(void *d, struct wl_keyboard *kb, uint32_t serial,
                          uint32_t time, uint32_t key, uint32_t state) {
     (void)d; (void)kb; (void)serial; (void)time;
     logmsg("tvcast: key code=%u state=%u\n", key, state);
     if (state && (key == 158 || key == 1)) running = 0; /* back / esc */
 }
-static const struct wl_keyboard_listener keyboard_listener = { NULL, NULL, NULL, keyboard_key, NULL, NULL };
+static void keyboard_modifiers(void *d, struct wl_keyboard *kb, uint32_t serial,
+                               uint32_t mods_depressed, uint32_t mods_latched,
+                               uint32_t mods_locked, uint32_t group) {
+    (void)d; (void)kb; (void)serial; (void)mods_depressed; (void)mods_latched; (void)mods_locked; (void)group;
+}
+static void keyboard_repeat_info(void *d, struct wl_keyboard *kb, int32_t rate, int32_t delay) {
+    (void)d; (void)kb; (void)rate; (void)delay;
+}
+static const struct wl_keyboard_listener keyboard_listener = {
+    keyboard_keymap, keyboard_enter, keyboard_leave, keyboard_key, keyboard_modifiers, keyboard_repeat_info
+};
+
+static void legacy_ping(void *d, struct wl_shell_surface *s, uint32_t serial) {
+    (void)d;
+    wl_shell_surface_pong(s, serial);
+}
+static void legacy_configure(void *d, struct wl_shell_surface *s, uint32_t edges, int32_t w, int32_t h) {
+    (void)d; (void)s;
+    logmsg("tvcast: legacy_shell configure edges=%u %dx%d\n", edges, w, h);
+}
+static void legacy_popup_done(void *d, struct wl_shell_surface *s) {
+    (void)d; (void)s;
+}
+static const struct wl_shell_surface_listener legacy_shell_listener = {
+    legacy_ping, legacy_configure, legacy_popup_done
+};
+
+static void exported_window_id(void *d, struct wl_webos_exported *e,
+                                const char *window_id, uint32_t exported_type) {
+    (void)d; (void)e;
+    logmsg("tvcast: EXPORTED window_id=%s type=%u\n", window_id, exported_type);
+}
+static const struct wl_webos_exported_listener exported_listener = { exported_window_id };
+
+static void shell_state_changed(void *d, struct wl_webos_shell_surface *s, uint32_t state) {
+    (void)d; (void)s;
+    logmsg("tvcast: shell state_changed=%u\n", state);
+}
+static void shell_position_changed(void *d, struct wl_webos_shell_surface *s, int32_t x, int32_t y) {
+    (void)d; (void)s;
+    logmsg("tvcast: shell position_changed=%d,%d\n", x, y);
+}
+static void shell_close(void *d, struct wl_webos_shell_surface *s) {
+    (void)d; (void)s;
+    logmsg("tvcast: shell close requested\n");
+    running = 0;
+}
+static void shell_exposed(void *d, struct wl_webos_shell_surface *s, struct wl_array *rectangles) {
+    (void)d; (void)s;
+    logmsg("tvcast: shell exposed rects=%p\n", (void *)rectangles);
+}
+static void shell_state_about_to_change(void *d, struct wl_webos_shell_surface *s, uint32_t state) {
+    (void)d; (void)s;
+    logmsg("tvcast: shell state_about_to_change=%u\n", state);
+}
+static const struct wl_webos_shell_surface_listener shell_surface_listener = {
+    shell_state_changed, shell_position_changed, shell_close, shell_exposed, shell_state_about_to_change
+};
 
 static void seat_capabilities(void *d, struct wl_seat *s, uint32_t caps) {
     (void)d;
@@ -57,7 +131,10 @@ static void seat_capabilities(void *d, struct wl_seat *s, uint32_t caps) {
         logmsg("tvcast: keyboard attached\n");
     }
 }
-static const struct wl_seat_listener seat_listener = { seat_capabilities, NULL };
+static void seat_name(void *d, struct wl_seat *s, const char *name) {
+    (void)d; (void)s; (void)name;
+}
+static const struct wl_seat_listener seat_listener = { seat_capabilities, seat_name };
 
 static void registry_global(void *d, struct wl_registry *r, uint32_t name,
                             const char *iface, uint32_t version) {
@@ -71,10 +148,15 @@ static void registry_global(void *d, struct wl_registry *r, uint32_t name,
         seat = (wl_seat *)wl_registry_bind(r, name, &wl_seat_interface, 1);
     else if (!strcmp(iface, wl_webos_shell_interface.name))
         webos_shell = (wl_webos_shell *)wl_registry_bind(r, name, &wl_webos_shell_interface, 1);
+    else if (!strcmp(iface, wl_webos_foreign_interface.name))
+        webos_foreign = (wl_webos_foreign *)wl_registry_bind(r, name, &wl_webos_foreign_interface, 1);
     else if (!strcmp(iface, wl_shell_interface.name))
         wl_shell_legacy = (wl_shell *)wl_registry_bind(r, name, &wl_shell_interface, 1);
 }
-static const struct wl_registry_listener registry_listener = { registry_global, NULL };
+static void registry_global_remove(void *d, struct wl_registry *r, uint32_t name) {
+    (void)d; (void)r; (void)name;
+}
+static const struct wl_registry_listener registry_listener = { registry_global, registry_global_remove };
 
 static int create_shm_buffer(int w, int h) {
     int stride = w * 4, size = stride * h;
@@ -92,11 +174,14 @@ static int create_shm_buffer(int w, int h) {
 
 static bool register_cb(LSHandle *h, LSMessage *msg, void *ctx) {
     (void)h; (void)ctx;
-    logmsg("tvcast: registerNativeApp reply: %s\n", LSMessageGetPayload(msg));
-    LSError err;
-    LSErrorInit(&err);
-    if (!LSMessageRespond(msg, "{\"returnValue\":true}", &err))
-        logmsg("tvcast: register respond failed: %s\n", err.message);
+    logmsg("tvcast: registerApp event: %s\n", LSMessageGetPayload(msg));
+    return true;
+}
+
+static bool lifecycle_cb(LSHandle *h, LSMessage *msg, void *ctx) {
+    (void)h; (void)ctx;
+    logmsg("tvcast: LIFECYCLE event: %s\n",
+           LSMessageGetPayload(msg) ? LSMessageGetPayload(msg) : "(none)");
     return true;
 }
 
@@ -153,19 +238,23 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 2) surface via the webos shell protocol */
+    /* 2) surface via wl_shell + webos_shell */
     struct wl_surface *surface = wl_compositor_create_surface(compositor);
-    shell_surface = wl_webos_shell_get_shell_surface(webos_shell, surface);
-    logmsg("tvcast: shell_surface=%p\n", (void *)shell_surface);
     if (wl_shell_legacy) {
         legacy_shell_surface = wl_shell_get_shell_surface(wl_shell_legacy, surface);
+        wl_shell_surface_add_listener(legacy_shell_surface, &legacy_shell_listener, NULL);
         wl_shell_surface_set_toplevel(legacy_shell_surface);
         wl_shell_surface_set_fullscreen(legacy_shell_surface,
             WL_SHELL_SURFACE_FULLSCREEN_METHOD_DEFAULT, 0, NULL);
-        logmsg("tvcast: legacy shell surface=%p (mapping helper)\n",
-               (void *)legacy_shell_surface);
+        logmsg("tvcast: legacy shell_surface=%p\n", (void *)legacy_shell_surface);
     }
-    wl_webos_shell_surface_set_property(shell_surface, "_WEBOS_APPID", APPID);
+    shell_surface = wl_webos_shell_get_shell_surface(webos_shell, surface);
+    logmsg("tvcast: shell_surface=%p\n", (void *)shell_surface);
+    wl_webos_shell_surface_add_listener(shell_surface, &shell_surface_listener, NULL);
+    wl_webos_shell_surface_set_property(shell_surface, "appId", g_nid.c_str());
+    wl_webos_shell_surface_set_property(shell_surface, "displayAffinity", "0");
+    wl_webos_shell_surface_set_property(shell_surface, "_WEBOS_APPID", g_nid.c_str());
+    wl_webos_shell_surface_set_property(shell_surface, "_WEBOS_WINDOW_TYPE", "_WEBOS_WINDOW_TYPE_OVERLAY");
     wl_webos_shell_surface_set_state(shell_surface, 3 /* fullscreen */);
     wl_webos_shell_surface_set_key_mask(shell_surface, 0xFFFFFFF8u);
     if (seat) wl_seat_add_listener(seat, &seat_listener, NULL);
@@ -179,7 +268,8 @@ int main(int argc, char **argv) {
     wl_surface_attach(surface, buffer, 0, 0);
     wl_surface_damage(surface, 0, 0, 1920, 1080);
     wl_surface_commit(surface);
-    logmsg("tvcast: surface committed\n");
+    int flushed = wl_display_flush(dpy);
+    logmsg("tvcast: surface committed + flushed (%d)\n", flushed);
 
     /* 3) SAM handshake */
     LSError lserr;
@@ -196,23 +286,48 @@ int main(int argc, char **argv) {
                            { NULL, NULL, static_cast<LSMethodFlags>(0) } };
     if (!LSRegisterCategory(ls, "/", methods, NULL, NULL, &lserr))
         logmsg("tvcast: LSRegisterCategory: %s\n", lserr.message);
-    std::string reg_payload = "{\"appId\":\"" + g_nid + "\"}";
-    if (!LSCall(ls, "luna://com.webos.service.applicationManager/registerNativeApp",
-                reg_payload.c_str(), register_cb, NULL, NULL, &lserr))
-        logmsg("tvcast: LSCall registerNativeApp: %s\n", lserr.message);
-    logmsg("tvcast: registered with SAM\n");
-    std::string onlaunch_payload = "{\"appId\":\"" + g_nid + "\",\"state\":\"loaded\"}";
-    if (!LSCall(ls, "luna://com.webos.service.applicationManager/onLaunch",
-                onlaunch_payload.c_str(), register_cb, NULL, NULL, &lserr))
-        logmsg("tvcast: LSCall onLaunch: %s\n", lserr.message);
-    logmsg("tvcast: onLaunch sent\n");
+    if (!LSCall(ls, "luna://com.webos.service.applicationManager/registerApp",
+                "{}", register_cb, NULL, NULL, &lserr))
+        logmsg("tvcast: LSCall registerApp: %s\n", lserr.message);
+    logmsg("tvcast: registerApp sent (payload {})\n");
 
-    /* 4) pump both event loops */
+    /* 4) pump both event loops (Wayland + GLib/LS2) without starving either */
+    int wl_fd = wl_display_get_fd(dpy);
     while (running) {
-        if (wl_display_dispatch_pending(dpy) < 0) break;
-        g_main_context_iteration(NULL, FALSE);
-        usleep(16000);
+        while (wl_display_prepare_read(dpy) != 0) {
+            if (wl_display_dispatch_pending(dpy) < 0) {
+                logmsg("tvcast: dispatch_pending err=%d\n", wl_display_get_error(dpy));
+                running = 0;
+                break;
+            }
+        }
+        if (!running) break;
+        if (wl_display_flush(dpy) < 0 && errno != EAGAIN) {
+            logmsg("tvcast: flush err=%d errno=%d\n", wl_display_get_error(dpy), errno);
+            wl_display_cancel_read(dpy);
+            break;
+        }
+        struct pollfd pfd = { wl_fd, POLLIN, 0 };
+        int ret = poll(&pfd, 1, 16);
+        if (ret > 0) {
+            if (wl_display_read_events(dpy) < 0) {
+                logmsg("tvcast: read_events err=%d errno=%d\n", wl_display_get_error(dpy), errno);
+                break;
+            }
+        } else {
+            wl_display_cancel_read(dpy);
+            if (ret < 0 && errno != EINTR) {
+                logmsg("tvcast: poll err errno=%d\n", errno);
+                break;
+            }
+        }
+        if (wl_display_dispatch_pending(dpy) < 0) {
+            logmsg("tvcast: dispatch_pending2 err=%d\n", wl_display_get_error(dpy));
+            break;
+        }
+
+        while (g_main_context_iteration(NULL, FALSE)) {}
     }
-    logmsg("tvcast: exiting\n");
+    logmsg("tvcast: exiting (wl_err=%d)\n", wl_display_get_error(dpy));
     return 0;
 }

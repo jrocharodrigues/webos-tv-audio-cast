@@ -159,6 +159,22 @@ not publicly reachable (no webosose/SDL repo). Next candidates to research:
 the `registerApp` (non-native) call with the nid, or SAM's
 `getAppLifeStatus` to see what launch phase SAM reports for the app.
 
+## Milestone 1 & 2 solved (verified on TV)
+
+Both the splash/mapping blocker and the transparent floating overlay are now
+working on the TV (`1920x1080` ARGB8888 overlay floating over `com.webos.app.home`
+with no splash screen and keyboard focus attached):
+
+1. **Both Wayland shell interfaces are required** (confirmed in `/usr/lib/libwebos-platform-interface.so.1.0.0`):
+   Weston/LSM requires `wl_shell_get_shell_surface` (`set_toplevel` + `set_fullscreen` + `ping`/`pong` listener) to actually map the surface as a shell window, paired with `wl_webos_shell_get_shell_surface` (`appId`, `_WEBOS_APPID`, `displayAffinity`, `_WEBOS_WINDOW_TYPE`, `set_state`, `set_key_mask`) on the same `wl_surface`.
+2. **Non-blocking Wayland + GLib event loop**:
+   `wl_surface_commit` must be flushed (`wl_display_flush`), and the main loop must use `wl_display_prepare_read` / `poll` / `wl_display_read_events` / `wl_display_dispatch_pending` alongside `g_main_context_iteration`. Also all `wl_keyboard_listener` / `wl_seat_listener` / `wl_registry_listener` callbacks must be non-NULL (Weston sends `keymap`/`enter` as soon as the surface maps).
+3. **SAM lifecycle v2 + overlay manifest**:
+   - `appinfo.json`: `"nativeLifeCycleInterfaceVersion": 2`, `"requiredPermissions": ["application.operation"]`, `"transparent": true`, `"noSplashOnLaunch": true`, `"defaultWindowType": "overlay"`.
+   - `LSRegister(nid)` + `LSCall("luna://com.webos.service.applicationManager/registerApp", "{}")` receives `{"event":"registered","returnValue":true}` without `close`/`windowPolicy` eviction.
+4. **Transparent floating overlay**:
+   Setting `wl_webos_shell_surface_set_property(shell_surface, "_WEBOS_WINDOW_TYPE", "_WEBOS_WINDOW_TYPE_OVERLAY")` places the window in `getForegroundWindowInfo` as `_WEBOS_WINDOW_TYPE_OVERLAY` over `com.webos.app.home` with full per-pixel alpha.
+
 ## Build
 
 ```sh

@@ -6,5 +6,12 @@
     "main": "tvcast-overlay",
     "title": "tvcast-overlay",
     "icon": "icon.png",
-    "appDescription": "webOS TV Cast native overlay (v2 WIP)"
+    "appDescription": "webOS TV Cast native overlay (v2 WIP)",
+    "transparent": true,
+    "noSplashOnLaunch": true,
+    "defaultWindowType": "overlay",
+    "nativeLifeCycleInterfaceVersion": 2,
+    "requiredPermissions": [
+        "application.operation"
+    ]
 }
