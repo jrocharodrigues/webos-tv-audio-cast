@@ -51,7 +51,8 @@ for PKG in com.github.jrocharodrigues.webostvcast com.github.jrocharodrigues.web
 done
 rm -f /var/lib/webosbrew/init.d/70-webos-tv-native-cast \
       /var/lib/webosbrew/init.d/70-webos-tv-audio-cast \
-      /var/lib/webosbrew/70-webos-tv-native-cast.disabled
+      /var/lib/webosbrew/70-webos-tv-native-cast.disabled \
+      /var/lib/webosbrew/startup.d/70-webos-tv-native-cast
 
 echo "== 4) verification"
 echo "--- remaining processes:"

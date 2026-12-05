@@ -39,9 +39,7 @@ scp "$ROOT/go-chromecast-arm" "root@$TV:$RUNTIME/bin/go-chromecast"
 scp "$ROOT/70-webos-tv-native-cast" "root@$TV:$RUNTIME/70-webos-tv-native-cast"
 ssh "root@$TV" "chmod 0755 $RUNTIME/bin/go-chromecast $RUNTIME/70-webos-tv-native-cast; \
   [ -f $RUNTIME/webos-tv-cast-send.json ] || printf '{\"device\": null, \"tv_name\": null, \"host_ip\": \"%s\", \"auto_start\": %s}\n' '$TV' '$([ "$AUTOSTART" = on ] && echo true || echo false)' > $RUNTIME/webos-tv-cast-send.json; \
-  mkdir -p /var/lib/webosbrew/init.d; \
-  ln -sf $RUNTIME/70-webos-tv-native-cast /var/lib/webosbrew/init.d/70-webos-tv-native-cast; \
-  /var/lib/webosbrew/init.d/70-webos-tv-native-cast restart"
+  $RUNTIME/70-webos-tv-native-cast restart"
 sleep 2
 echo "installed. Web UI: http://$TV:8081"
 echo "check log:  ssh root@$TV 'tail -20 /tmp/webos-tv-native-cast.log'"

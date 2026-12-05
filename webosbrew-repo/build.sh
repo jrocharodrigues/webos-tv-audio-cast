@@ -8,7 +8,7 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/.."
 APPID=com.github.jrocharodrigues.webostvcast
-VERSION=1.0.5
+VERSION=1.0.6
 WORK="$HERE/.build"
 IPK="$HERE/${APPID}_${VERSION}_all.ipk"
 BIN="$ROOT/webos-tv-native/go-chromecast-arm"
@@ -37,16 +37,6 @@ webOS-Package-Format-Version: 2
 webOS-Packager-Version: x.y.x
 EOF
 
-cat > "$WORK/control/postinst" <<'PEOF'
-#!/bin/sh
-APP=/media/developer/apps/usr/palm/applications/com.github.jrocharodrigues.webostvcast
-chmod 0755 "$APP/runtime/70-webos-tv-native-cast" "$APP/runtime/bin/go-chromecast" 2>/dev/null
-mkdir -p /var/lib/webosbrew/init.d
-ln -sf "$APP/runtime/70-webos-tv-native-cast" /var/lib/webosbrew/init.d/70-webos-tv-native-cast
-/var/lib/webosbrew/init.d/70-webos-tv-native-cast
-exit 0
-PEOF
-chmod 0755 "$WORK/control/postinst"
 
 # tars: root-owned, plus the init.d SYMLINK into the runtime dir
 python3 - "$WORK" "$IPK" "$APPID" <<'PYEOF'
@@ -82,18 +72,14 @@ def build(tarname, entries, symlinks=None, fmt=tarfile.USTAR_FORMAT):
     open(os.path.join(work, tarname), "wb").write(buf.getvalue())
 
 build("control.tar.gz", [(os.path.join(work, "control", n), n)
-                         for n in ("control", "postinst")])
+                         for n in ("control",)])
 entries = []
 for dirpath, _dirnames, filenames in os.walk(os.path.join(work, "usr")):
     entries.append((dirpath, os.path.relpath(dirpath, work)))
     for fn in filenames:
         entries.append((os.path.join(dirpath, fn),
                         os.path.relpath(os.path.join(dirpath, fn), work)))
-# PAX format: the absolute symlink target exceeds ustar's 100-char limit
-build("data.tar.gz", entries, fmt=tarfile.PAX_FORMAT, symlinks=[
-    ("var/lib/webosbrew/init.d/70-webos-tv-native-cast",
-     "/media/developer/apps/usr/palm/applications/%s/runtime/70-webos-tv-native-cast" % appid),
-])
+build("data.tar.gz", entries)
 
 open(os.path.join(work, "debian-binary"), "w").write("2.0\n")
 members = ["debian-binary", "control.tar.gz", "data.tar.gz"]
