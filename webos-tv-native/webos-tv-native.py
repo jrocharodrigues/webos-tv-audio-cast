@@ -571,4 +571,6 @@ if __name__ == "__main__":
     threading.Thread(target=source_watch, daemon=True).start()
     print("webos-tv-native: arecord %s -> :%d/live.wav, UI on /, sender %s"
           % (DEV, PORT, GCBIN))
+    # rebind cleanly even if a previous instance lingers briefly
+    H.allow_reuse_address = True
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
