@@ -22,13 +22,14 @@ export COPYFILE_DISABLE=1
 chmod -R a+rX "$WORK/usr"
 
 cat > "$WORK/control/control" <<EOF
+# NOTE: keep control strictly ASCII — webOS's ipkg parser chokes on UTF-8.
 Package: $APPID
 Version: $VERSION
 Section: misc
 Priority: optional
 Architecture: arm
 Maintainer: jrocharodrigues <jrocharodrigues@users.noreply.github.com>
-Description: webOS TV Cast — cast TV audio to Chromecast devices
+Description: webOS TV Cast - cast TV audio to Chromecast devices
 EOF
 
 ( cd "$WORK/control" && tar czf "$WORK/control.tar.gz" control )
