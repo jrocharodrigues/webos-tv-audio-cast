@@ -61,6 +61,29 @@ calls. Also worth probing: `com.webos.service.windowmanager`,
 `com.webos.service.luna-send`-style categories, and the WAM devtools
 (WebAppMgr runs with `--remote-debugging-port=9998`).
 
+## The complete recipe (final findings)
+
+- The SDK's static SDL has **no video driver** (`SDL_nullvideo.o` only) —
+  `SDL_Init` fails; `SDL_webOS.o` is just the exported-window helpers.
+  → raw Wayland (which works on the TV) is the correct render path.
+- The missing piece is the SAM handshake, and its API is confirmed in
+  `/usr/share/luna-service2/api-permissions.d/com.webos.sam.api.json`:
+
+      com.webos.service.applicationManager/registerNativeApp
+
+  That is exactly what `SDL_HINT_WEBOS_REGISTER_APP` does inside LG's
+  patched SDL. Reference implementation: ihtisham1211/native-tv
+  (custom SDL with the webOS driver).
+
+Next increment:
+1. link luna-service2 into the raw-Wayland client
+2. on startup, call `registerNativeApp` (payload: appId — enumerate by
+   probing the method with the helper)
+3. verify: splash completes, window appears in
+   `com.webos.surfacemanager/getForegroundWindowInfo` with our appId
+4. then probe the window-type property channel (SDL_webOSExportedSetProperty
+   equivalents: `_WEBOS_WINDOW_TYPE`, alpha) for the floating transparent card
+
 ## Build
 
 ```sh

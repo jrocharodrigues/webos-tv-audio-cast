@@ -1,98 +1,64 @@
-/* tvcast-overlay — native transparent interactive overlay (v2, WIP)
- * Milestone 1: raw Wayland client — transparent fullscreen surface with one
- * opaque card, raw keyboard codes on stderr. Proves LSM composites our
- * surface (alpha) and delivers keys.
+/* tvcast-overlay — SDL/webOS native overlay (v2, WIP)
+ * Milestone 1: SAM registration + SDL window + keys + transparent exported
+ * window creation. Prints progress to stderr (captured in /var/log/messages).
  */
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_webOS.h>
 #include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <sys/mman.h>
-#include <wayland-client.h>
 
-static struct wl_display *display;
-static struct wl_compositor *compositor;
-static struct wl_shell *shell;
-static struct wl_shm *shm;
-static struct wl_surface *surface;
-static struct wl_shell_surface *shell_surface;
-static struct wl_buffer *buffer;
-static uint32_t *pixels;
-static int running = 1;
-
-static void registry_global(void *data, struct wl_registry *r, uint32_t name,
-                            const char *iface, uint32_t version) {
-    (void)data; (void)version;
-    if (!strcmp(iface, wl_compositor_interface.name))
-        compositor = wl_registry_bind(r, name, &wl_compositor_interface, 1);
-    else if (!strcmp(iface, wl_shell_interface.name))
-        shell = wl_registry_bind(r, name, &wl_shell_interface, 1);
-    else if (!strcmp(iface, wl_shm_interface.name))
-        shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
-}
-static const struct wl_registry_listener registry_listener = { registry_global, NULL };
-
-static void keyboard_key(void *data, struct wl_keyboard *kb, uint32_t serial,
-                         uint32_t time, uint32_t key, uint32_t state) {
-    (void)data; (void)kb; (void)serial; (void)time;
-    fprintf(stderr, "key: code=%u state=%u\n", key, state);
-    /* evdev: 103 up 108 down 105 left 106 right 28 enter 158 back 1 esc */
-    if (state && (key == 158 || key == 1)) running = 0;
-}
-static const struct wl_keyboard_listener keyboard_listener = { keyboard_key, NULL, NULL, NULL, NULL, NULL };
-
-static void seat_capabilities(void *data, struct wl_seat *seat, uint32_t caps) {
-    (void)data;
-    if (caps & WL_SEAT_CAPABILITY_KEYBOARD) {
-        struct wl_keyboard *kb = wl_seat_get_keyboard(seat);
-        wl_keyboard_add_listener(kb, &keyboard_listener, NULL);
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
+    SDL_SetHint(SDL_HINT_WEBOS_REGISTER_APP, "true");
+    SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_BACK, "true");
+    SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_EXIT, "true");
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+        return 1;
     }
-}
-static const struct wl_seat_listener seat_listener = { seat_capabilities, NULL };
+    SDL_Window *win = SDL_CreateWindow("tvcast-overlay", 0, 0, 1920, 1080,
+                                       SDL_WINDOW_OPENGL);
+    if (!win) {
+        fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_Renderer *ren = SDL_CreateRenderer(win, -1,
+        SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    fprintf(stderr, "tvcast: window ok, renderer=%s\n", ren ? "yes" : SDL_GetError());
 
-static int create_shm_buffer(int w, int h) {
-    int stride = w * 4, size = stride * h;
-    int fd = shm_open("/tvcast-overlay", O_CREAT | O_RDWR, 0600);
-    if (fd < 0) return -1;
-    ftruncate(fd, size);
-    pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
-    buffer = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_ARGB8888);
-    wl_shm_pool_destroy(pool);
-    shm_unlink("/tvcast-overlay");
-    close(fd);
-    return pixels ? 0 : -1;
-}
+    /* transparent exported window — the WAM-overlay mechanism */
+    const char *exp = SDL_webOSCreateExportedWindow(SDL_WEBOS_EXPORED_WINDOW_TYPE_TRANSPARENT);
+    fprintf(stderr, "tvcast: exported=%s\n", exp ? exp : "NULL");
+    if (exp) {
+        SDL_webOSExportedSetProperty(exp, "_WEBOS_WINDOW_TYPE", "_WEBOS_WINDOW_TYPE_FLOATING");
+        SDL_Rect src = {0, 0, 1920, 1080}, dst = {0, 0, 1920, 1080};
+        fprintf(stderr, "tvcast: setExported=%d\n",
+                SDL_webOSSetExportedWindow(exp, &src, &dst));
+    }
 
-int main(void) {
-    display = wl_display_connect(NULL);
-    if (!display) { fprintf(stderr, "no wayland display\n"); return 1; }
-    struct wl_registry *registry = wl_display_get_registry(display);
-    wl_registry_add_listener(registry, &registry_listener, NULL);
-    wl_display_roundtrip(display);
-    if (!compositor || !shell || !shm) { fprintf(stderr, "missing globals\n"); return 1; }
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    SDL_Rect card = {660, 400, 600, 280};
+    SDL_SetRenderDrawColor(ren, 21, 28, 38, 255);
+    SDL_RenderFillRect(ren, &card);
+    SDL_RenderPresent(ren);
 
-    surface = wl_compositor_create_surface(compositor);
-    shell_surface = wl_shell_get_shell_surface(shell, surface);
-    wl_shell_surface_set_toplevel(shell_surface);
-    
-
-    struct wl_seat *seat = NULL;
-    /* seat comes from registry too; grab it in a second pass below */
-    wl_display_roundtrip(display);
-
-    if (create_shm_buffer(720, 360) != 0) { fprintf(stderr, "shm failed\n"); return 1; }
-    /* fully transparent, one opaque card in the middle */
-    for (int i = 0; i < 720 * 360; i++) pixels[i] = 0x00000000;
-    for (int y = 40; y < 320; y++)
-        for (int x = 40; x < 680; x++)
-            pixels[y * 720 + x] = 0xFF151C26;  /* ARGB: opaque #151C26 */
-    wl_surface_attach(surface, buffer, 0, 0);
-    wl_surface_damage(surface, 0, 0, 720, 360);
-    wl_surface_commit(surface);
-
-    while (running && wl_display_dispatch(display) != -1) { }
-    fprintf(stderr, "exiting\n");
+    int running = 1;
+    SDL_Event ev;
+    while (running) {
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_QUIT) running = 0;
+            if (ev.type == SDL_KEYDOWN) {
+                fprintf(stderr, "tvcast: key scancode=%d sym=%d\n",
+                        ev.key.keysym.scancode, ev.key.keysym.sym);
+                if (ev.key.keysym.scancode == SDL_WEBOS_SCANCODE_BACK ||
+                    ev.key.keysym.sym == SDLK_ESCAPE) running = 0;
+            }
+        }
+        SDL_Delay(16);
+    }
+    fprintf(stderr, "tvcast: exiting\n");
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
     return 0;
 }

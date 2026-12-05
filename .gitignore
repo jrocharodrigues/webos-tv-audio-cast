@@ -9,3 +9,4 @@ webosbrew-repo/.build/
 webosbrew-repo/*.ipk
 /Music Cast to Chromecast.png
 /icon-candidates/
+/native-overlay/build/
