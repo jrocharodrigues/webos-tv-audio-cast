@@ -67,14 +67,24 @@ def host_ip():
     cfg = load_cfg().get("host_ip")
     if cfg:
         return cfg
-    for cmd in (["hostname", "-I"], ["ip", "-4", "-o", "addr", "show"]):
+    for cmd, pat in ((["ifconfig"], r"inet (?:addr:)?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)"),
+                     (["ip", "-4", "addr", "show"], r"inet ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)")):
         try:
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
-            m = re.search(r"([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)", out)
-            if m and not m.group(1).startswith("127."):
-                return m.group(1)
+            for m in re.finditer(pat, out):
+                if not m.group(1).startswith("127."):
+                    return m.group(1)
         except Exception:
             pass
+    try:
+        out = subprocess.run(["luna-send", "-n", "1", "-f",
+                              "luna://com.webos.service.connectionmanager/getStatus", "{}"],
+                             capture_output=True, text=True, timeout=10).stdout
+        m = re.search(r'"ipAddress"\s*:\s*"([0-9.]+)"', out or "")
+        if m and not m.group(1).startswith("127."):
+            return m.group(1)
+    except Exception:
+        pass
     return "127.0.0.1"
 
 # --- capture + ring ----------------------------------------------------------
@@ -168,12 +178,20 @@ def gc_status():
         "muted": mut.group(1) == "true" if mut else None,
     }
 
+_targets_cache = {"t": 0, "v": None}
+
 def gc_targets():
+    now = time.time()
+    if _targets_cache["v"] is not None and now - _targets_cache["t"] < 60:
+        return _targets_cache["v"]
     cfg = load_cfg()
     targets = discovered_targets()
     if cfg.get("device") and not any(t.get("name") == cfg["device"] for t in targets):
         targets.append({"name": cfg["device"]})
-    return {"targets": targets, "current": cfg.get("device")}
+    v = {"targets": targets, "current": cfg.get("device")}
+    _targets_cache["t"] = now
+    _targets_cache["v"] = v
+    return v
 
 def gc_select(name):
     cfg = load_cfg()
@@ -391,9 +409,9 @@ $('vol').onchange=e=>{const v=e.target.value;
   if(!r.ok)toast('Volume failed: '+(r.error||''),true);},250);};
 async function loadTargets(){
  const el=$('targets');
- el.innerHTML='<span class="chip">scanning…</span>';
+ if(!el.children.length)el.innerHTML='<span class="chip">scanning…</span>';
  const t=await api('targets');
- if(!t||!t.targets||!t.targets.length){el.innerHTML='<span class="chip">no devices found</span>';return;}
+ if(!t||!t.targets||!t.targets.length){if(!el.children.length)el.innerHTML='<span class="chip">no devices found</span>';return;}
  el.innerHTML='';
  const playing=lastStatus&&String(lastStatus.state).toUpperCase()==='PLAYING';
  for(const x of t.targets){
