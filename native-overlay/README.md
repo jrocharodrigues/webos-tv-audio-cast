@@ -26,6 +26,22 @@ through LG's window management; a raw client gets none of it. The service
 `com.webos.service.surfacemanager` **does not exist** on this firmware.
 `com.webos.service.sam` **does not exist** either.
 
+## The open door (narrowed)
+
+`luna://com.webos.surfacemanager` is the REAL window service on this firmware
+(api file: `/usr/share/luna-service2/api-permissions.d/com.webos.surfacemanager-weston.api.json`).
+Working queries confirmed from the helper:
+
+- `getForegroundWindowInfo` → `{"windows":[{"appId": ..., "windowType": "_WEBOS_WINDOW_TYPE_CARD"}]}`
+- `getFocusedWindowInfo`, `getForegroundAppInfo` (includes `viewType`, `pip`), `getForegroundAppState`
+- vocabulary seen: `_WEBOS_WINDOW_TYPE_CARD`, `_WEBOS_WINDOW_TYPE_SYSTEMUI_TOAST`
+
+LSM identifies windows **by appId** — a raw root client has no appId, which is
+why it gets opaque/killed. Next milestone: package the overlay as a **native
+service under our app id** (hbchannel-style) so its surface carries the appId,
+then determine how the window type becomes floating (WAM's private channel or
+an appinfo windowType field).
+
 ## The open door
 
 `luna://com.webos.service.activitymanager` **exists and responds** (returns
