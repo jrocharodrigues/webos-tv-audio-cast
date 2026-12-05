@@ -62,10 +62,9 @@ echo "ipk built: $(basename "$IPK")"
 ssh "root@$TV" "mkdir -p /media/developer/apps"
 scp "$IPK" "root@$TV:/media/developer/apps/webostvcast.ipk"
 
-# from-zero app install: remove any previous version first (quiet)
-ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.appInstallService/dev/remove '{\"id\":\"$APPID\"}' >/dev/null 2>&1 || true"
-echo "previous removed: ok"
-
+# NOTE: never dev/remove before install — remove-then-reinstall corrupts
+# webOS's appinstall state (FAILED_IPKG_INSTALL) until a reboot.
+# Installing over an existing version is reliable; removal is uninstall.sh's job.
 INSTALL_OUT=$(ssh "root@$TV" "luna-send -n 3 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/media/developer/apps/webostvcast.ipk\",\"subscribe\":true}'")
 if echo "$INSTALL_OUT" | grep -q '"errorText"'; then
   echo "install: FAILED"
