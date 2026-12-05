@@ -43,9 +43,9 @@ ssh "root@$TV" "kill \$(ps -w | grep 'init.d/70-webos-tv-audio-cast\$' | grep -v
 
 scp "$ROOT/70-webos-tv-native-cast" "root@$TV:/var/lib/webosbrew/init.d/70-webos-tv-native-cast"
 ssh "root@$TV" "chmod +x /var/lib/webosbrew/init.d/70-webos-tv-native-cast"
-# from-zero restart: kill ANY instance (boot-time or ssh-time) via a
-# /proc scan — the only reliable probe on webOS — then start fresh.
-ssh "root@$TV" "for d in /proc/[0-9]*; do [ -r \$d/cmdline ] || continue; c=\$(tr '\\0' ' ' < \$d/cmdline 2>/dev/null); case \"\$c\" in *python3*webos-tv-native.p[y]*) kill \${d#/proc/} 2>/dev/null;; esac; done; killall arecord 2>/dev/null; sleep 2; rm -f /tmp/webos-tv-native-cast.pid; mkdir -p /var/lib/webosbrew/init.d && /var/lib/webosbrew/init.d/70-webos-tv-native-cast"
+# restart through the init script — it is the single process authority
+# (kills any stale instance via a self-safe /proc scan, then starts).
+ssh "root@$TV" "mkdir -p /var/lib/webosbrew/init.d && /var/lib/webosbrew/init.d/70-webos-tv-native-cast restart"
 sleep 3
 
 echo "installed. Web UI: http://$TV:8081"

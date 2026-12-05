@@ -1,22 +1,42 @@
 #!/bin/sh
-# webos-tv-native — run the whole cast helper ON the rooted webOS TV.
-# Install: /var/lib/webosbrew/init.d/70-webos-tv-native-cast (runs at boot)
+# webos-tv-native — the single authority for the helper process.
+#   boot (no args)  : start only if nothing is running (idempotent)
+#   restart          : kill ANY existing instance, then start fresh
 DIR=/home/root/webos-tv-cast
-PIDFILE=/tmp/webos-tv-native-cast.pid
 LOG=/tmp/webos-tv-native-cast.log
 
-# Already running? Probe /proc directly: busybox ps truncates command
-# lines and can hide processes from other sessions/jails.
-for d in /proc/[0-9]*; do
-  [ -r "$d/cmdline" ] || continue
-  c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
-  case "$c" in
-    # the [y] class keeps this script's own command line from matching itself
-    *python3*webos-tv-native.p[y]*) exit 0 ;;
-  esac
-done
+# find every instance via /proc (busybox ps is unreliable for this)
+kill_all() {
+  for d in /proc/[0-9]*; do
+    [ -r "$d/cmdline" ] || continue
+    c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
+    case "$c" in
+      # [y] class: never matches this script's own command line
+      *python3*webos-tv-native.p[y]*) kill "${d#/proc/}" 2>/dev/null && echo "killed ${d#/proc/}" ;;
+    esac
+  done
+  killall arecord 2>/dev/null
+  sleep 2
+}
+
+is_running() {
+  for d in /proc/[0-9]*; do
+    [ -r "$d/cmdline" ] || continue
+    c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
+    case "$c" in
+      *python3*webos-tv-native.p[y]*) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+if [ "$1" = "restart" ]; then
+  kill_all
+elif is_running; then
+  exit 0
+fi
 
 mkdir -p "$DIR/bin"
 /usr/bin/python3 "$DIR/webos-tv-native.py" </dev/null >>"$LOG" 2>&1 &
-echo $! > "$PIDFILE"
+echo $! > /tmp/webos-tv-native-cast.pid
 exit 0
