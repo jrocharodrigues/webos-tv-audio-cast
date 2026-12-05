@@ -32,8 +32,10 @@ ssh "root@$TV" "chmod 0755 /home/root/webos-tv-cast/bin/go-chromecast"
 AUTOSTART_BOOL=false
 [ "$AUTOSTART" = "on" ] && AUTOSTART_BOOL=true
 # device is picked at cast time; the TV name comes from the TV itself.
-printf '{"device": null, "tv_name": null, "host_ip": null, "auto_start": %s}\n' \
-  "$AUTOSTART_BOOL" \
+# host_ip = the TV's own address (the installer already has it) so the
+# CCA is told a URL it can actually reach.
+printf '{"device": null, "tv_name": null, "host_ip": "%s", "auto_start": %s}\n' \
+  "$TV" "$AUTOSTART_BOOL" \
   | ssh "root@$TV" "cat > /home/root/webos-tv-cast/webos-tv-cast-send.json"
 
 # kill the container-era daemon (it pushes PCM to the old helper) — we capture locally now
