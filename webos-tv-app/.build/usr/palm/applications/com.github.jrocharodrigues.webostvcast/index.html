@@ -24,6 +24,7 @@
   <button class="btn" id="tprev">◀</button>
   <div id="target" class="dim">…</div>
   <button class="btn" id="tnext">▶</button>
+   <button class="btn" id="trefresh">↻</button>
  </div>
  <div class="row">
   <button class="btn cast" id="toggle">▶ Cast</button>
@@ -69,7 +70,7 @@ async function loadTargets(){
 }
 function renderTarget(){
  const x=targets[ti];
- $('target').textContent=x?(x.name+'   ('+x.host+')'):'no targets';
+ $('target').textContent=x?x.name:'no targets';
 }
 async function commitTarget(){
  const x=targets[ti];
@@ -82,6 +83,7 @@ async function commitTarget(){
 }
 $('tprev').onclick=()=>{if(targets.length){ti=(ti-1+targets.length)%targets.length;renderTarget();commitTarget();}};
 $('tnext').onclick=()=>{if(targets.length){ti=(ti+1)%targets.length;renderTarget();commitTarget();}};
+$('trefresh').onclick=()=>{toast('rescanning devices…');loadTargets();};
 $('toggle').onclick=async()=>{
  if(current==='start'&&!currentTarget){
   if(targets.length){toast('using '+targets[ti].name+'…');await commitTarget();}
@@ -131,6 +133,6 @@ document.addEventListener('keydown',e=>{
 });
 setTimeout(()=>{const b=$('toggle');if(b)b.focus();},600);
 setInterval(refresh,5000);
-setInterval(loadTargets,20000);
+
 refresh();loadTargets();
 </script></body></html>
