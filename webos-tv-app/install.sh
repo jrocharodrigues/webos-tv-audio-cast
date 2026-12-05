@@ -36,8 +36,10 @@ webOS-Package-Format-Version: 2
 webOS-Packager-Version: x.y.x
 EOF
 
-( cd "$WORK/control" && tar czf "$WORK/control.tar.gz" control )
-( cd "$WORK" && tar czf "$WORK/data.tar.gz" usr )
+# match the known-good package: ustar format, uid/gid 1001, dirs 777
+find "$WORK" -type d -exec chmod 777 {} \;
+( cd "$WORK/control" && tar --format ustar --uid 1001 --gid 1001 czf "$WORK/control.tar.gz" control )
+( cd "$WORK" && tar --format ustar --uid 1001 --gid 1001 czf "$WORK/data.tar.gz" usr )
 
 # Build a GNU-format ar archive (webOS's IPK parser does not accept
 # the BSD ar format macOS's /usr/bin/ar produces). Pure Python, no deps.
