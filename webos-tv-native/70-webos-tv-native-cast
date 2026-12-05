@@ -8,6 +8,7 @@ LOG=/tmp/webos-tv-native-cast.log
 # Already running? Probe /proc directly: busybox ps truncates command
 # lines and can hide processes from other sessions/jails.
 for d in /proc/[0-9]*; do
+  [ -r "$d/cmdline" ] || continue
   c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
   case "$c" in
     # the [y] class keeps this script's own command line from matching itself

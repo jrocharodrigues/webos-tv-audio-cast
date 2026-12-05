@@ -10,6 +10,7 @@ OLDAPPID=com.github.jrocharodrigues.tvcast
 ssh "root@$TV" "APPID=$APPID OLDAPPID=$OLDAPPID sh -s" <<'EOF'
 echo "== 1) stop every helper instance + captures (self-safe /proc scan)"
 for d in /proc/[0-9]*; do
+  [ -r "$d/cmdline" ] || continue
   c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
   case "$c" in
     *python3*webos-tv-native.p[y]*) kill "${d#/proc/}" 2>/dev/null && echo "killed ${d#/proc/}" ;;
@@ -41,6 +42,7 @@ echo "== 4) verification"
 echo "--- remaining processes:"
 found=0
 for d in /proc/[0-9]*; do
+  [ -r "$d/cmdline" ] || continue
   c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
   case "$c" in
     *webos-tv-native.p[y]*|*arecord*) echo "  $d: $c"; found=1 ;;

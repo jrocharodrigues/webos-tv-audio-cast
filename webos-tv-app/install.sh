@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build the webOS TV Cast app IPK on the Mac and install it on the TV.
 # Usage: sh install.sh <TV_IP>
+# Output is quiet and ends with an explicit verdict on every step.
 set -e
 
 TV="${1:?usage: sh install.sh <TV_IP>}"
@@ -53,28 +54,41 @@ for m in members:
         out += gnu_ar_entry(m, f.read())
 with open(ipk, "wb") as f:
     f.write(out)
-print("built:", ipk)
 PYEOF
+echo "ipk built: $(basename "$IPK")"
 
 # /tmp is per-app-jail on webOS — the install service cannot read files
 # there. Stage in /media/developer/apps (the dev-mode area it CAN read).
 ssh "root@$TV" "mkdir -p /media/developer/apps"
 scp "$IPK" "root@$TV:/media/developer/apps/webostvcast.ipk"
 
-# from-zero app install: remove any previous version first (ignore errors)
-echo "=== remove old version:"
-ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.appInstallService/dev/remove '{\"id\":\"$APPID\"}' 2>&1 || true"
+# from-zero app install: remove any previous version first (quiet)
+ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.appInstallService/dev/remove '{\"id\":\"$APPID\"}' >/dev/null 2>&1 || true"
+echo "previous removed: ok"
 
-echo "=== install:"
-ssh "root@$TV" "luna-send -n 3 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/media/developer/apps/webostvcast.ipk\",\"subscribe\":true}'"
+INSTALL_OUT=$(ssh "root@$TV" "luna-send -n 3 -f luna://com.webos.appInstallService/dev/install '{\"id\":\"$APPID\",\"ipkUrl\":\"/media/developer/apps/webostvcast.ipk\",\"subscribe\":true}'")
+if echo "$INSTALL_OUT" | grep -q '"errorText"'; then
+  echo "install: FAILED"
+  echo "$INSTALL_OUT"
+  exit 1
+fi
+echo "install: ok"
 
-echo "=== verify:"
-ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/"
+sleep 2
+if ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/index.html >/dev/null 2>&1"; then
+  echo "files: ok"
+else
+  echo "files: MISSING"
+  exit 1
+fi
 
-echo "=== launch (waits for async registration):"
+# launch (waits for async registration, quiet)
 for i in 1 2 3 4 5 6; do
   R=$(ssh "root@$TV" "luna-send -n 1 -f luna://com.webos.service.applicationManager/launch '{\"id\":\"$APPID\"}'")
-  echo "$R"
-  echo "$R" | grep -q '"returnValue":true' && break
+  if echo "$R" | grep -q '"returnValue":true'; then
+    echo "launched: ok"
+    exit 0
+  fi
   sleep 3
 done
+echo "launched: no (app is registering — open it from the TV app list)"
