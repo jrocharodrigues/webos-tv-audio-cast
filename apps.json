@@ -9,15 +9,15 @@
       "iconUri": "https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/webos-tv-app/app/icon.png",
       "manifest": {
         "id": "com.github.jrocharodrigues.webostvcast",
-        "version": "1.1.2",
+        "version": "1.1.3",
         "type": "web",
         "title": "webOS TV Cast",
         "appDescription": "Cast your TV's audio to any Chromecast device or group, by name.",
         "iconUri": "https://raw.githubusercontent.com/jrocharodrigues/webos-tv-audio-cast/main/webos-tv-app/app/icon.png",
         "sourceUrl": "https://github.com/jrocharodrigues/webos-tv-audio-cast",
         "rootRequired": true,
-        "ipkUrl": "https://github.com/jrocharodrigues/webos-tv-audio-cast/releases/download/webos-tv-cast-v1.1.2/com.github.jrocharodrigues.webostvcast_1.1.2_all.ipk",
-        "ipkHash": { "sha256": "d62e8db9a2c5c9f1ff0285dc7b03fe0439498358ef5a02466e4b56d8a8afa069" }
+        "ipkUrl": "https://github.com/jrocharodrigues/webos-tv-audio-cast/releases/download/webos-tv-cast-v1.1.3/com.github.jrocharodrigues.webostvcast_1.1.3_all.ipk",
+        "ipkHash": { "sha256": "6caf29b65c868148514f10b767dae90703a4bf985e637ab27125a17b60560c0b" }
       }
     }
   ]
