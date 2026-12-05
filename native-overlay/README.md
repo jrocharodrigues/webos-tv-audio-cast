@@ -115,6 +115,50 @@ Next probes (in order):
 3. Recover the private protocol from libwayland-webos-client interface tables
    and skip the connector entirely.
 
+## Progress (session 2): wl_webos_shell client + SAM handshake
+
+- Vendored the official protocol from webosose/webos-wayland-extensions:
+  `protocol/webos-shell.xml` (server on TV speaks **version 2**; v1 requests
+  accepted). Self-generated bindings: src/webos-shell-client-protocol.h +
+  src/webos-shell-protocol.c — NO liblsm-connector (its Foreign::initialize()
+  segfaults on this firmware).
+- SAM launches native apps with argv[1] =
+  `{"@system_native_app":true,"nid":"<appid>"}` — the app must consume it
+  (parsed in main.cpp).
+- Verified working on the TV: wl_display_connect(wayland-0) → registry binds
+  wl_webos_shell/wl_compositor/wl_shm/wl_seat → shell surface →
+  set_property("_WEBOS_APPID") → set_state(fullscreen) → set_key_mask →
+  ARGB8888 commit → LSRegister(nid) → registerNativeApp reply
+  `{"returnValue":true,"message":"registered"|"relaunch"}` → keyboard
+  attaches. The TV's registry globals are fully logged (wl_webos_shell v2,
+  wl_webos_foreign v1, wl_webos_system_ux v1, wl_webos_input_manager v1,
+  wl_starfish_* …).
+- wayland-1 is a minimal display (no wl_webos_shell, no seat) — wayland-0
+  is correct.
+
+## The remaining blocker (exact, with evidence)
+
+The splash stays up on fresh launches and the app's window never appears in
+`com.webos.surfacemanager/getForegroundWindowInfo`. Tried and disproven:
+
+1. `registerNativeApp` payload variants ({}, {appId}, with nid) — all return
+   "registered" but do not complete the launch.
+2. `onLaunch`: the app CALLING it is denied
+   (`Denied method call "onLaunch" for category "/"` — ACL); SAM never sends
+   the app an onLaunch message (incoming-message log stays empty).
+3. Responding to the registerNativeApp reply — no effect.
+4. Hybrid shell roles (legacy wl_shell fullscreen + wl_webos_shell_surface
+   on the same surface) — no effect.
+5. `_WEBOS_APPID` property on the shell surface — no effect.
+
+Note: a RELAUNCH of an already-running instance skips the splash entirely
+(reply "message":"relaunch") — so a live instance is a viable workaround
+for now. The definitive reference (LG's SDL webos video driver source,
+which does the full launch dance incl. `SDL_HINT_WEBOS_REGISTER_APP`) is
+not publicly reachable (no webosose/SDL repo). Next candidates to research:
+the `registerApp` (non-native) call with the nid, or SAM's
+`getAppLifeStatus` to see what launch phase SAM reports for the app.
+
 ## Build
 
 ```sh
