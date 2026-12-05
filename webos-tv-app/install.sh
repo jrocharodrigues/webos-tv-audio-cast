@@ -30,6 +30,8 @@ Priority: optional
 Architecture: arm
 Maintainer: jrocharodrigues <jrocharodrigues@users.noreply.github.com>
 Description: webOS TV Cast - cast TV audio to Chromecast devices
+webOS-Package-Format-Version: 2
+webOS-Packager-Version: x.y.x
 EOF
 
 ( cd "$WORK/control" && tar czf "$WORK/control.tar.gz" control )
