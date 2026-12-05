@@ -16,6 +16,10 @@ fi
 
 [ -f "$PY" ] || exit 1
 mkdir -p "$DIR/bin"
-PYTHONUNBUFFERED=1 /usr/bin/python3 "$PY" </dev/null >>"$LOG" 2>&1 &
+# boot start: 60s settle before the helper touches audio/luna;
+# manual restart: immediate
+BOOT_DELAY=60
+[ "$1" = "restart" ] && BOOT_DELAY=0
+BOOT_DELAY=$BOOT_DELAY PYTHONUNBUFFERED=1 /usr/bin/python3 "$PY" </dev/null >>"$LOG" 2>&1 &
 echo $! > "$PIDFILE"
 exit 0
