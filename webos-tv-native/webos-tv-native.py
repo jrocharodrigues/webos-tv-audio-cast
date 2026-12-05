@@ -140,10 +140,27 @@ def wav_header(zero=False):
     return bytes(b)
 
 # --- go-chromecast helpers ---------------------------------------------------
+def device_endpoint(name):
+    if not name:
+        return None
+    if _targets_cache["v"]:
+        for t in _targets_cache["v"].get("targets", []):
+            if t.get("name") == name and t.get("host"):
+                return (t["host"], t.get("port") or "8009")
+    return None
+
 def run_gc(args, timeout=15, device=None):
     name = device or load_cfg().get("device")
     if not name:
         raise SystemExit("no device configured in %s" % CFG)
+    # fast path: already-resolved host from the target cache (no mDNS)
+    ep = device_endpoint(name)
+    if ep:
+        out = subprocess.run([GCBIN, "-a", ep[0], "-p", ep[1]] + args,
+                             capture_output=True, text=True, timeout=timeout)
+        text = (out.stdout or "") + (out.stderr or "")
+        if "error" not in text.lower():
+            return text
     out = subprocess.run([GCBIN, "-n", name] + args,
                          capture_output=True, text=True, timeout=timeout)
     return (out.stdout or "") + (out.stderr or "")
@@ -159,7 +176,12 @@ def discovered_targets(timeout=8):
         m = re.search(r'device_name="([^"]*)"', line)
         if not m:
             continue
-        targets.append({"name": m.group(1)})
+        a = re.search(r'address="([^"]*)"', line)
+        host, port = None, "8009"
+        if a:
+            host_port = a.group(1)
+            host, _, port = host_port.rpartition(":")
+        targets.append({"name": m.group(1), "host": host or None, "port": port or "8009"})
     return targets
 
 def gc_status():
