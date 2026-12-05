@@ -12,6 +12,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 # stage the app files on the TV
 ssh "root@$TV" "rm -rf /tmp/pkg /media/developer/apps/webostvcast.ipk; mkdir -p /tmp/pkg/usr/palm/applications/$APPID /tmp/pkg/control"
 scp -r "$ROOT/app/." "root@$TV:/tmp/pkg/usr/palm/applications/$APPID/"
+# scp preserves the Mac's 0600 modes — WAM must be able to read the app files
+ssh "root@$TV" "chmod -R a+rX /tmp/pkg/usr"
 scp "$ROOT/mkar.py" "root@$TV:/tmp/pkg/mkar.py"
 
 # control file (ASCII, known-good fields)
