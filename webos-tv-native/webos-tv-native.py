@@ -242,7 +242,7 @@ def cast_start():
         src = _source
     try:
         run_gc(["load", url, "-c", "audio/wav", "--transcode=false", "--detach",
-                "--title", src, "--artist", tv_name()],
+                "--live", "--title", src, "--artist", tv_name()],
                timeout=25, device=cfg["device"])
     except Exception as e:
         print("power: auto-start failed:", e)
@@ -519,7 +519,7 @@ class H(BaseHTTPRequestHandler):
                 with _source_lock:
                     src = _source
                 text = run_gc(["load", url, "-c", "audio/wav",
-                               "--transcode=false", "--detach",
+                               "--transcode=false", "--detach", "--live",
                                "--title", src, "--artist", tv_name()], timeout=25)
                 ok = "error" not in text.lower()
                 return self._json({"ok": ok, "action": "start",

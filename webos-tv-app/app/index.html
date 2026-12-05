@@ -69,7 +69,7 @@ async function loadTargets(){
 }
 function renderTarget(){
  const x=targets[ti];
- $('target').textContent=x?(x.name+'   ('+x.host+')'):'no targets';
+ $('target').textContent=x?x.name:'no targets';
 }
 async function commitTarget(){
  const x=targets[ti];
