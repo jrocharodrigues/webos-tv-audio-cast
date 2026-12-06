@@ -1,8 +1,7 @@
 #!/bin/sh
-# webos-tv-native — minimal boot service (same pattern as established
-# Homebrew apps): pidfile + cmdline check, plain background start.
+# webos-tv-native — on-demand Go daemon launcher (pidfile + cmdline check).
 DIR=$(dirname "$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")")
-PY="$DIR/webos-tv-native.py"
+BIN="$DIR/bin/webos-tvcast-daemon"
 LOG=/tmp/webos-tv-native-cast.log
 PIDFILE=/tmp/webos-tv-native-cast.pid
 
@@ -15,17 +14,12 @@ fi
 if [ -f "$PIDFILE" ]; then
   pid=$(cat "$PIDFILE" 2>/dev/null)
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null \
-     && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q webos-tv-native; then
+     && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q webos-tvcast-daemon; then
     exit 0
   fi
 fi
 
-[ -f "$PY" ] || exit 1
-mkdir -p "$DIR/bin"
-# boot start: 60s settle before the helper touches audio/luna;
-# manual restart: immediate
-BOOT_DELAY=60
-[ "$1" = "restart" ] && BOOT_DELAY=0
-BOOT_DELAY=$BOOT_DELAY PYTHONUNBUFFERED=1 /usr/bin/python3 "$PY" </dev/null >>"$LOG" 2>&1 &
+[ -x "$BIN" ] || exit 1
+"$BIN" </dev/null >>"$LOG" 2>&1 &
 echo $! > "$PIDFILE"
 exit 0

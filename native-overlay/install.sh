@@ -21,7 +21,7 @@ cmake --build "$ROOT/build" -j4
 
 rm -rf "$WORK"
 mkdir -p "$WORK/usr/palm/applications/$APPID" "$WORK/control"
-cp "$ROOT/build/tvcast-overlay" "$WORK/usr/palm/applications/$APPID/tvcast-overlay"
+cp "$ROOT/build/webos-tvcast-overlay" "$WORK/usr/palm/applications/$APPID/webos-tvcast-overlay"
 cp "$ROOT/appinfo.json" "$WORK/usr/palm/applications/$APPID/appinfo.json"
 cp "$ROOT/icon.png" "$WORK/usr/palm/applications/$APPID/icon.png"
 cp "$ROOT/largeIcon.png" "$WORK/usr/palm/applications/$APPID/largeIcon.png"
@@ -57,7 +57,7 @@ def build(tarname, entries):
         ti.mtime = 1795560088
         if ti.isdir():
             ti.mode = 0o777
-        elif os.path.basename(path) == "tvcast-overlay":
+        elif os.path.basename(path) == "webos-tvcast-overlay":
             ti.mode = 0o755
         else:
             ti.mode = 0o644
@@ -92,7 +92,7 @@ print("ipk built:", os.path.basename(ipk), os.path.getsize(ipk))
 PYEOF
 
 REMOTE_IPK="/media/developer/apps/webostvcast_${STAMP}.ipk"
-ssh "root@$TV" "pkill -9 tvcast-overlay 2>/dev/null || true; mkdir -p /media/developer/apps; rm -f /media/developer/apps/webostvcast*.ipk"
+ssh "root@$TV" "pkill -9 webos-tvcast-overlay 2>/dev/null || pkill -9 tvcast-overlay 2>/dev/null || true; mkdir -p /media/developer/apps; rm -f /media/developer/apps/webostvcast*.ipk"
 scp "$IPK" "root@$TV:$REMOTE_IPK"
 
 echo "=== install:"
@@ -100,12 +100,12 @@ ssh "root@$TV" "luna-send -w 30 -n 3 -f luna://com.webos.appInstallService/dev/i
 
 echo "=== files:"
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  if ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/tvcast-overlay >/dev/null 2>&1"; then
-    ssh "root@$TV" "chmod 0755 /media/developer/apps/usr/palm/applications/$APPID/tvcast-overlay"
+  if ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/webos-tvcast-overlay >/dev/null 2>&1"; then
+    ssh "root@$TV" "chmod 0755 /media/developer/apps/usr/palm/applications/$APPID/webos-tvcast-overlay"
     echo "files: ok"
     break
   fi
   sleep 1
 done
-ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/tvcast-overlay >/dev/null 2>&1" || { echo "files: MISSING"; exit 1; }
+ssh "root@$TV" "ls /media/developer/apps/usr/palm/applications/$APPID/webos-tvcast-overlay >/dev/null 2>&1" || { echo "files: MISSING"; exit 1; }
 echo "app installed: ok — open 'webOS TV Cast' from the TV app list"

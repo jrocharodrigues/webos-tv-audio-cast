@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build the self-contained Homebrew IPK for the unified native overlay app:
-#   - native overlay binary (tvcast-overlay) + appinfo.json + icons
+#   - native overlay binary (webos-tvcast-overlay) + appinfo.json + icons
 #   - runtime files live INSIDE the app dir (usr/palm/applications/<id>/runtime)
 #   - nothing ships to /home/root or /var (opkg must never touch root's home)
 # Usage: sh build.sh
@@ -13,28 +13,27 @@ SDK="${WEBOS_SDK:-$ROOT/../webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot}"
 TOOLCHAIN="$SDK/share/buildroot/toolchainfile.cmake"
 WORK="$HERE/.build"
 IPK="$HERE/${APPID}_${VERSION}_arm.ipk"
-BIN="$ROOT/webos-tv-native/go-chromecast-arm"
-[ -f "$BIN" ] || { echo "missing webos-tv-native/go-chromecast-arm"; exit 1; }
+BIN="$ROOT/webos-tv-native/webos-tvcast-daemon"
 [ -f "$TOOLCHAIN" ] || { echo "missing webOS SDK toolchain at $TOOLCHAIN (set WEBOS_SDK)"; exit 1; }
 
 export PATH="/opt/homebrew/bin:$PATH"
 cmake -B "$ROOT/native-overlay/build" -S "$ROOT/native-overlay" -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" >/dev/null
 cmake --build "$ROOT/native-overlay/build" -j4
+(cd "$ROOT/webos-tv-native" && GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -ldflags="-s -w" -o "$BIN" .)
 
 rm -rf "$WORK"
 APPDIR="$WORK/usr/palm/applications/$APPID"
 RUNTIME="$APPDIR/runtime"
 mkdir -p "$RUNTIME/bin" "$WORK/control"
 
-cp "$ROOT/native-overlay/build/tvcast-overlay" "$APPDIR/tvcast-overlay"
+cp "$ROOT/native-overlay/build/webos-tvcast-overlay" "$APPDIR/webos-tvcast-overlay"
 cp "$ROOT/native-overlay/appinfo.json" "$APPDIR/appinfo.json"
 cp "$ROOT/native-overlay/icon.png" "$APPDIR/icon.png"
 cp "$ROOT/native-overlay/largeIcon.png" "$APPDIR/largeIcon.png"
-cp "$ROOT/webos-tv-native/webos-tv-native.py" "$RUNTIME/webos-tv-native.py"
-cp "$BIN" "$RUNTIME/bin/go-chromecast"
+cp "$BIN" "$RUNTIME/bin/webos-tvcast-daemon"
 cp "$ROOT/webos-tv-native/70-webos-tv-native-cast" "$RUNTIME/70-webos-tv-native-cast"
 chmod -R a+rX "$WORK/usr"
-chmod 0755 "$APPDIR/tvcast-overlay" "$RUNTIME/bin/go-chromecast" "$RUNTIME/70-webos-tv-native-cast"
+chmod 0755 "$APPDIR/webos-tvcast-overlay" "$RUNTIME/bin/webos-tvcast-daemon" "$RUNTIME/70-webos-tv-native-cast"
 
 cat > "$WORK/control/control" <<EOF
 Package: $APPID

@@ -5,6 +5,7 @@ tvcap-*.wav
 tvcap-*.raw
 tvcap-*.err
 webos-tv-native/go-chromecast-arm
+webos-tv-native/webos-tvcast-daemon
 webosbrew-repo/.build/
 webosbrew-repo/*.ipk
 /Music Cast to Chromecast.png

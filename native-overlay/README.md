@@ -1,4 +1,4 @@
-# tvcast-overlay (v2, WIP) — native transparent cast dialog
+# webos-tvcast-overlay — native transparent cast dialog
 
 Status: **milestone 1 in progress.** The toolchain, cross-build, and on-TV
 run loop all work; the remaining wall is LSM window registration.
@@ -182,6 +182,6 @@ export PATH="/opt/homebrew/bin:$PATH"     # cmake via homebrew
 cd native-overlay
 cmake -B build -DCMAKE_TOOLCHAIN_FILE=/path/to/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot/share/buildroot/toolchainfile.cmake
 cmake --build build -j4
-scp build/tvcast-overlay root@TV:/tmp/tvcast-overlay
-ssh root@TV "XDG_RUNTIME_DIR=/tmp/xdg WAYLAND_DISPLAY=wayland-0 /tmp/tvcast-overlay"
+scp build/webos-tvcast-overlay root@TV:/tmp/webos-tvcast-overlay
+ssh root@TV "XDG_RUNTIME_DIR=/tmp/xdg WAYLAND_DISPLAY=wayland-0 /tmp/webos-tvcast-overlay"
 ```

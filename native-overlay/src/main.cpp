@@ -1,4 +1,4 @@
-/* tvcast-overlay — native transparent cast picker overlay for LG webOS */
+/* webos-tvcast-overlay — native transparent cast picker overlay for LG webOS */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -20,9 +20,10 @@
 #include "ui_render.h"
 
 #define APPID "com.impecabel.webostvcast"
-#define LOGF "/tmp/tvcast-overlay.log"
+#define LOGF "/tmp/webos-tvcast-overlay.log"
 #define WIDTH 1920
 #define HEIGHT 1080
+#define IDLE_TIMEOUT_MS 20000LL
 
 static void logmsg(const char *fmt, ...) {
     FILE *f = fopen(LOGF, "a");
@@ -57,8 +58,13 @@ static LSHandle *ls = NULL;
 
 static UiState g_ui;
 static long long g_optimistic_until = 0;
+static long long g_last_activity_ms = 0;
 static double g_ptr_x = 0, g_ptr_y = 0;
 static bool g_helper_start_tried = false;
+
+static void touch_activity() {
+    g_last_activity_ms = now_ms();
+}
 
 static void set_toast(const std::string &msg, long long ttl_ms = 4000) {
     g_ui.toast = msg;
@@ -89,14 +95,14 @@ static void activate_focused_item() {
     switch (it.action) {
         case ACT_SCAN:
             g_ui.scanning = true;
-            set_toast("Rescanning Cast devices…", 10000);
+            set_toast("Rescanning Cast devices...", 10000);
             api_fetch_targets(true);
             dirty = true;
             break;
         case ACT_TARGET:
             if (it.target_idx >= 0 && it.target_idx < (int)g_ui.targets.size()) {
                 const std::string &name = g_ui.targets[it.target_idx].name;
-                set_toast("Casting to " + name + "…", 15000);
+                set_toast("Casting to " + name + "...", 15000);
                 g_ui.current_target = name;
                 api_cast_to(name, g_ui.playing);
                 dirty = true;
@@ -106,7 +112,7 @@ static void activate_focused_item() {
             if (g_ui.current_target.empty()) {
                 set_toast("Pick a cast target above");
             } else {
-                set_toast(g_ui.playing ? "Stopping…" : ("Starting on " + g_ui.current_target + "…"), 15000);
+                set_toast(g_ui.playing ? "Stopping..." : ("Starting on " + g_ui.current_target + "..."), 15000);
                 api_toggle_play(g_ui.playing);
             }
             dirty = true;
@@ -187,6 +193,7 @@ static void keyboard_key(void *d, struct wl_keyboard *kb, uint32_t serial,
                          uint32_t time, uint32_t key, uint32_t state) {
     (void)d; (void)kb; (void)serial; (void)time;
     if (!state) return; /* key press only */
+    touch_activity();
     logmsg("tvcast: key code=%u\n", key);
     switch (key) {
         case 103: /* KEY_UP */
@@ -233,6 +240,7 @@ static void pointer_leave(void *d, struct wl_pointer *p, uint32_t serial, struct
 }
 static void pointer_motion(void *d, struct wl_pointer *p, uint32_t time, wl_fixed_t sx, wl_fixed_t sy) {
     (void)d; (void)p; (void)time;
+    touch_activity();
     g_ptr_x = wl_fixed_to_double(sx);
     g_ptr_y = wl_fixed_to_double(sy);
     int hit = ui_hit_test(g_ui, g_ptr_x, g_ptr_y);
@@ -245,6 +253,7 @@ static void pointer_button(void *d, struct wl_pointer *p, uint32_t serial,
                            uint32_t time, uint32_t button, uint32_t state) {
     (void)d; (void)p; (void)serial; (void)time;
     if (state && button == 272 /* BTN_LEFT */) {
+        touch_activity();
         int hit = ui_hit_test(g_ui, g_ptr_x, g_ptr_y);
         if (hit >= 0) {
             g_ui.focus_index = hit;
@@ -255,6 +264,7 @@ static void pointer_button(void *d, struct wl_pointer *p, uint32_t serial,
 static void pointer_axis(void *d, struct wl_pointer *p, uint32_t time, uint32_t axis, wl_fixed_t val) {
     (void)d; (void)p; (void)time; (void)axis;
     double v = wl_fixed_to_double(val);
+    if (v != 0) touch_activity();
     if (v > 0 && g_ui.scroll_offset + 5 < (int)g_ui.targets.size()) {
         g_ui.scroll_offset++;
         dirty = true;
@@ -343,14 +353,14 @@ static const struct wl_registry_listener registry_listener = { registry_global, 
 
 static int create_shm_buffer(int w, int h) {
     int stride = w * 4, size = stride * h;
-    int fd = shm_open("/tvcast-overlay", O_CREAT | O_RDWR, 0600);
+    int fd = shm_open("/webos-tvcast-overlay", O_CREAT | O_RDWR, 0600);
     if (fd < 0) return -1;
     ftruncate(fd, size);
     pixels = (uint32_t *)mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
     buffer = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_ARGB8888);
     wl_shm_pool_destroy(pool);
-    shm_unlink("/tvcast-overlay");
+    shm_unlink("/webos-tvcast-overlay");
     close(fd);
     return pixels ? 0 : -1;
 }
@@ -375,7 +385,7 @@ static bool helper_exec_cb(LSHandle *h, LSMessage *msg, void *ctx) {
 static void try_start_helper() {
     if (g_helper_start_tried || !ls) return;
     g_helper_start_tried = true;
-    set_toast("Starting helper…", 10000);
+    set_toast("Starting helper...", 10000);
     dirty = true;
     LSError err;
     LSErrorInit(&err);
@@ -401,9 +411,10 @@ static void handle_api_events() {
                 try_start_helper();
             } else {
                 if (was_offline && g_ui.targets.empty()) {
+                    g_ui.scanning = true;
                     api_fetch_targets(false);
                 }
-                if (g_ui.toast == "Starting helper…" || g_ui.toast == "Helper offline on :8081") {
+                if (g_ui.toast == "Starting helper..." || g_ui.toast == "Helper offline on :8081") {
                     set_toast("");
                 }
             }
@@ -418,11 +429,13 @@ static void handle_api_events() {
             g_ui.targets = ev.targets;
             if (!ev.current_target.empty()) g_ui.current_target = ev.current_target;
             if (!ev.message.empty()) set_toast(ev.message);
-            else if (g_ui.toast == "Rescanning Cast devices…") set_toast("");
+            else if (g_ui.toast == "Rescanning Cast devices...") set_toast("");
             if (first_load && !g_ui.targets.empty()) {
                 focus_current_target_in_list();
             }
+            touch_activity();
         } else if (ev.kind == ApiEvent::ACTION_OK) {
+            touch_activity();
             if (!ev.current_target.empty()) g_ui.current_target = ev.current_target;
             if (ev.has_playing_hint) {
                 g_ui.playing = ev.playing_hint;
@@ -436,12 +449,6 @@ static void handle_api_events() {
     }
 }
 
-static gboolean status_timer_cb(gpointer data) {
-    (void)data;
-    api_fetch_status();
-    return TRUE;
-}
-
 static bool register_cb(LSHandle *h, LSMessage *msg, void *ctx) {
     (void)h; (void)ctx;
     const char *p = LSMessageGetPayload(msg);
@@ -450,7 +457,7 @@ static bool register_cb(LSHandle *h, LSMessage *msg, void *ctx) {
         if (strstr(p, "\"event\":\"close\"")) {
             running = 0;
         } else if (strstr(p, "\"event\":\"relaunch\"")) {
-            api_fetch_status();
+            touch_activity();
             api_fetch_targets(false);
             dirty = true;
         }
@@ -522,8 +529,7 @@ int main(int argc, char **argv) {
 
     ui_init();
     api_init();
-    api_fetch_status();
-    api_fetch_targets(false);
+    touch_activity();
     render_and_commit();
 
     /* 3) SAM handshake */
@@ -544,9 +550,8 @@ int main(int argc, char **argv) {
     LSRegisterCategory(ls, "/", methods, NULL, NULL, &lserr);
     LSCall(ls, "luna://com.webos.service.applicationManager/registerApp",
            "{}", register_cb, NULL, NULL, &lserr);
-    g_timeout_add(4000, status_timer_cb, NULL);
 
-    /* 4) Event loop: Wayland + GLib + API results */
+    /* 4) Event loop: Wayland + GLib + API push events */
     int wl_fd = wl_display_get_fd(dpy);
     while (running) {
         while (wl_display_prepare_read(dpy) != 0) {
@@ -572,6 +577,10 @@ int main(int argc, char **argv) {
         if (g_ui.toast_until > 0 && now_ms() > g_ui.toast_until) {
             set_toast("");
             dirty = true;
+        }
+        if (!g_ui.scanning && (now_ms() - g_last_activity_ms > IDLE_TIMEOUT_MS)) {
+            logmsg("tvcast: idle timeout (%lldms)\n", IDLE_TIMEOUT_MS);
+            running = 0;
         }
         if (dirty) render_and_commit();
     }

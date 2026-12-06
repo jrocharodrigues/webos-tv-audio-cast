@@ -3,7 +3,7 @@
     "version": "2.0.0",
     "vendor": "webos-tv-audio-cast",
     "type": "native",
-    "main": "tvcast-overlay",
+    "main": "webos-tvcast-overlay",
     "title": "webOS TV Cast",
     "icon": "icon.png",
     "largeIcon": "largeIcon.png",

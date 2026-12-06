@@ -4,7 +4,9 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <poll.h>
 #include <unistd.h>
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -13,7 +15,7 @@
 #include <string.h>
 
 struct ApiJob {
-    enum Type { STATUS, TARGETS, CAST_TO, TOGGLE, VOLUME, MUTE } type;
+    enum Type { TARGETS, CAST_TO, TOGGLE, VOLUME, MUTE } type;
     bool flag = false;
     double value = 0.0;
     std::string text;
@@ -22,14 +24,28 @@ struct ApiJob {
 static std::mutex g_job_mtx;
 static std::condition_variable g_job_cv;
 static std::deque<ApiJob> g_jobs;
-static bool g_quit = false;
+static std::atomic<bool> g_quit(false);
 
 static std::mutex g_evt_mtx;
 static std::deque<ApiEvent> g_events;
 
 static std::thread g_worker;
+static std::thread g_events_thread;
+static std::mutex g_ev_sock_mtx;
+static int g_ev_sock = -1;
+
+static int read_daemon_port() {
+    FILE *f = fopen("/tmp/webos-tvcast-daemon.port", "r");
+    if (!f) return 0;
+    int p = 0;
+    if (fscanf(f, "%d", &p) != 1) p = 0;
+    fclose(f);
+    return (p > 0 && p <= 65535) ? p : 0;
+}
 
 static std::string http_request(const std::string &path, bool post, long timeout_s = 10) {
+    int port = read_daemon_port();
+    if (port <= 0) return "";
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return "";
 
@@ -42,7 +58,7 @@ static std::string http_request(const std::string &path, bool post, long timeout
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_port = htons(8081);
+    addr.sin_port = htons((uint16_t)port);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
     if (connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) < 0) {
@@ -50,8 +66,10 @@ static std::string http_request(const std::string &path, bool post, long timeout
         return "";
     }
 
+    char host_hdr[48];
+    snprintf(host_hdr, sizeof(host_hdr), "127.0.0.1:%d", port);
     std::string req = std::string(post ? "POST " : "GET ") + "/api/" + path +
-                      " HTTP/1.1\r\nHost: 127.0.0.1:8081\r\nConnection: close\r\n";
+                      " HTTP/1.1\r\nHost: " + host_hdr + "\r\nConnection: close\r\n";
     if (post) req += "Content-Length: 0\r\n";
     req += "\r\n";
 
@@ -146,14 +164,6 @@ static void push_event(const ApiEvent &ev) {
 }
 
 static void run_job(const ApiJob &job) {
-    if (job.type == ApiJob::STATUS) {
-        ApiEvent ev;
-        ev.kind = ApiEvent::STATUS_OK;
-        ev.status = parse_status(http_request("status", false, 5));
-        push_event(ev);
-        return;
-    }
-
     if (job.type == ApiJob::TARGETS) {
         std::string raw = http_request(job.flag ? "targets?refresh=1" : "targets", false, 20);
         ApiEvent ev;
@@ -284,13 +294,107 @@ static void run_job(const ApiJob &job) {
     }
 }
 
+static void events_loop() {
+    bool reported_offline = false;
+    while (!g_quit.load()) {
+        int port = read_daemon_port();
+        int fd = (port > 0) ? socket(AF_INET, SOCK_STREAM, 0) : -1;
+        if (fd < 0) {
+            if (!reported_offline) {
+                reported_offline = true;
+                ApiEvent ev;
+                ev.kind = ApiEvent::STATUS_OK;
+                ev.status.state = "offline";
+                push_event(ev);
+            }
+            for (int i = 0; i < 5 && !g_quit.load(); i++) usleep(100000);
+            continue;
+        }
+
+        struct sockaddr_in addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons((uint16_t)port);
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+        if (connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) < 0) {
+            close(fd);
+            if (!reported_offline) {
+                reported_offline = true;
+                ApiEvent ev;
+                ev.kind = ApiEvent::STATUS_OK;
+                ev.status.state = "offline";
+                push_event(ev);
+            }
+            for (int i = 0; i < 5 && !g_quit.load(); i++) usleep(100000);
+            continue;
+        }
+
+        char req[128];
+        snprintf(req, sizeof(req),
+                 "GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", port);
+        size_t req_len = strlen(req), sent = 0;
+        bool send_ok = true;
+        while (sent < req_len) {
+            ssize_t n = send(fd, req + sent, req_len - sent, 0);
+            if (n <= 0) { send_ok = false; break; }
+            sent += (size_t)n;
+        }
+        if (!send_ok) { close(fd); usleep(300000); continue; }
+
+        {
+            std::lock_guard<std::mutex> lk(g_ev_sock_mtx);
+            g_ev_sock = fd;
+        }
+        reported_offline = false;
+
+        std::string buf;
+        bool in_body = false;
+        char tmp[4096];
+        while (!g_quit.load()) {
+            struct pollfd pfd = { fd, POLLIN, 0 };
+            int pr = poll(&pfd, 1, 500);
+            if (pr < 0) break;
+            if (pr == 0) continue;
+            ssize_t n = recv(fd, tmp, sizeof(tmp), 0);
+            if (n <= 0) break;
+            buf.append(tmp, (size_t)n);
+            if (!in_body) {
+                size_t hdr_end = buf.find("\r\n\r\n");
+                if (hdr_end == std::string::npos) continue;
+                buf.erase(0, hdr_end + 4);
+                in_body = true;
+            }
+            size_t nl;
+            while ((nl = buf.find('\n')) != std::string::npos) {
+                std::string line = buf.substr(0, nl);
+                buf.erase(0, nl + 1);
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (line.empty()) continue;
+                ApiEvent ev;
+                ev.kind = ApiEvent::STATUS_OK;
+                ev.status = parse_status(line);
+                push_event(ev);
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lk(g_ev_sock_mtx);
+            if (g_ev_sock == fd) g_ev_sock = -1;
+        }
+        shutdown(fd, SHUT_RDWR);
+        close(fd);
+        if (!g_quit.load()) usleep(300000);
+    }
+}
+
 static void worker_loop() {
     while (true) {
         ApiJob job;
         {
             std::unique_lock<std::mutex> lk(g_job_mtx);
-            g_job_cv.wait(lk, [] { return g_quit || !g_jobs.empty(); });
-            if (g_quit && g_jobs.empty()) break;
+            g_job_cv.wait(lk, [] { return g_quit.load() || !g_jobs.empty(); });
+            if (g_quit.load() && g_jobs.empty()) break;
             job = g_jobs.front();
             g_jobs.pop_front();
         }
@@ -307,22 +411,20 @@ static void enqueue(const ApiJob &job) {
 }
 
 void api_init() {
-    g_quit = false;
+    g_quit.store(false);
     g_worker = std::thread(worker_loop);
+    g_events_thread = std::thread(events_loop);
 }
 
 void api_shutdown() {
+    g_quit.store(true);
     {
-        std::lock_guard<std::mutex> lk(g_job_mtx);
-        g_quit = true;
+        std::lock_guard<std::mutex> lk(g_ev_sock_mtx);
+        if (g_ev_sock >= 0) shutdown(g_ev_sock, SHUT_RDWR);
     }
     g_job_cv.notify_all();
+    if (g_events_thread.joinable()) g_events_thread.join();
     if (g_worker.joinable()) g_worker.join();
-}
-
-void api_fetch_status() {
-    ApiJob j; j.type = ApiJob::STATUS;
-    enqueue(j);
 }
 
 void api_fetch_targets(bool refresh) {

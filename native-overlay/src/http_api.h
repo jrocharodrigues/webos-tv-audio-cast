@@ -36,7 +36,6 @@ struct ApiEvent {
 void api_init();
 void api_shutdown();
 
-void api_fetch_status();
 void api_fetch_targets(bool refresh);
 void api_cast_to(const std::string &name, bool stop_first);
 void api_toggle_play(bool currently_playing);

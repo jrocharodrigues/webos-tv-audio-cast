@@ -13,9 +13,11 @@ static FT_Face g_face_bold = NULL;
 void ui_init() {
     if (FT_Init_FreeType(&g_ft) == 0) {
         if (FT_New_Face(g_ft, "/usr/share/fonts/LG_Display-Regular.ttf", 0, &g_face_reg) != 0)
-            FT_New_Face(g_ft, "/usr/share/fonts/DroidSans.ttf", 0, &g_face_reg);
+            if (FT_New_Face(g_ft, "/usr/share/fonts/DroidSans.ttf", 0, &g_face_reg) != 0)
+                FT_New_Face(g_ft, "/System/Library/Fonts/Supplemental/Arial.ttf", 0, &g_face_reg);
         if (FT_New_Face(g_ft, "/usr/share/fonts/LG_Smart_UI-Bold.ttf", 0, &g_face_bold) != 0)
-            FT_New_Face(g_ft, "/usr/share/fonts/DroidSans.ttf", 0, &g_face_bold);
+            if (FT_New_Face(g_ft, "/usr/share/fonts/DroidSans.ttf", 0, &g_face_bold) != 0)
+                FT_New_Face(g_ft, "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0, &g_face_bold);
     }
 }
 
@@ -108,13 +110,6 @@ static void draw_round_rect(uint32_t *pixels, int W, int H,
     }
 }
 
-static void draw_focus_glow(uint32_t *pixels, int W, int H,
-                            double x, double y, double w, double h, double r) {
-    Color none = {0, 0, 0, 0};
-    draw_round_rect(pixels, W, H, x - 3, y - 3, w + 6, h + 6, r + 3, none, {46, 204, 113, 55}, 5.0);
-    draw_round_rect(pixels, W, H, x, y, w, h, r, none, {46, 204, 113, 235}, 2.5);
-}
-
 static void draw_circle_ring(uint32_t *pixels, int W, int H,
                              double cx, double cy, double r, double bw, Color c, bool filled) {
     int x0 = std::max(0, (int)floor(cx - r - bw - 2));
@@ -138,15 +133,15 @@ static void draw_target_icon(uint32_t *pixels, int W, int H,
                              const std::string &type, double cx, double cy, Color c) {
     Color none = {0, 0, 0, 0};
     if (type == "audio") {
-        draw_round_rect(pixels, W, H, cx - 8, cy - 11, 16, 22, 3, none, c, 2.0);
-        draw_circle_ring(pixels, W, H, cx, cy - 4, 3.2, 1.8, c, false);
-        draw_circle_ring(pixels, W, H, cx, cy + 5, 2.0, 0.0, c, true);
+        draw_round_rect(pixels, W, H, cx - 7, cy - 10, 14, 20, 3, none, c, 1.8);
+        draw_circle_ring(pixels, W, H, cx, cy - 3.5, 2.8, 1.6, c, false);
+        draw_circle_ring(pixels, W, H, cx, cy + 4.5, 1.8, 0.0, c, true);
     } else if (type == "group") {
-        draw_round_rect(pixels, W, H, cx - 11, cy - 10, 13, 17, 2.5, none, c, 2.0);
-        draw_round_rect(pixels, W, H, cx - 2, cy - 5, 13, 17, 2.5, none, c, 2.0);
+        draw_round_rect(pixels, W, H, cx - 10, cy - 9, 12, 16, 2.5, none, c, 1.8);
+        draw_round_rect(pixels, W, H, cx - 2, cy - 4, 12, 16, 2.5, none, c, 1.8);
     } else {
-        draw_round_rect(pixels, W, H, cx - 12, cy - 9, 24, 15, 2.5, none, c, 2.0);
-        draw_round_rect(pixels, W, H, cx - 6, cy + 9, 12, 2.2, 1.0, c, none, 0);
+        draw_round_rect(pixels, W, H, cx - 11, cy - 8, 22, 14, 2.5, none, c, 1.8);
+        draw_round_rect(pixels, W, H, cx - 5, cy + 8, 10, 2.0, 1.0, c, none, 0);
     }
 }
 
@@ -198,7 +193,7 @@ static void draw_text(uint32_t *pixels, int W, int H, bool bold, int px_size,
         while (out.size() > 3) {
             out.pop_back();
             while (!out.empty() && ((unsigned char)out.back() & 0xC0) == 0x80) out.pop_back();
-            std::string cand = out + "…";
+            std::string cand = out + "...";
             if (measure_text(bold, px_size, cand) <= max_w) {
                 out = cand;
                 break;
@@ -236,105 +231,130 @@ void ui_render(uint32_t *pixels, int W, int H, UiState &st) {
     st.items.clear();
     Color none = {0, 0, 0, 0};
 
-    /* Light scrim so TV content on the left remains clearly visible */
-    fill_screen(pixels, W, H, {0, 0, 0, 42});
+    /* Subtle webOS Quick-Settings style backdrop scrim */
+    fill_screen(pixels, W, H, {0, 0, 0, 38});
 
-    const double dw = 520.0;
+    /* webOS 23/24 neutral graphite palette */
+    const Color panel_bg   = {24, 26, 31, 244};
+    const Color panel_bd   = {54, 59, 69, 230};
+    const Color item_bg    = {34, 37, 44, 255};
+    const Color item_bd    = {48, 52, 62, 255};
+    const Color focus_bg   = {238, 241, 246, 255}; /* LG high-contrast white focus pill */
+    const Color focus_fg   = {20, 22, 26, 255};
+    const Color text_pri   = {240, 242, 246, 255};
+    const Color text_sec   = {146, 153, 166, 255};
+    const Color lg_accent  = {207, 6, 82, 255};    /* LG webOS signature crimson */
+    const Color play_green = {46, 204, 113, 255};
+
+    const double dw = 560.0;
     const int max_rows = 5;
     int n_targets = (int)st.targets.size();
-    int vis_rows = std::max(1, std::min(max_rows, n_targets));
-    const double row_h = 54.0;
-    const double row_gap = 8.0;
+    int vis_rows = max_rows;
+    const double row_h = 62.0;
+    const double row_gap = 10.0;
     const double list_h = vis_rows * row_h + (vis_rows - 1) * row_gap;
-    bool show_controls = !st.current_target.empty();
-    const double ctrl_h = show_controls ? 140.0 : 0.0;
-    const double dh = 106.0 + 42.0 + list_h + 18.0 + ctrl_h + 40.0;
+    bool has_target = !st.current_target.empty();
+    const double ctrl_h = 156.0;
+    const double dh = 116.0 + 46.0 + list_h + 20.0 + ctrl_h + 44.0;
     const double dx = 48.0;
     const double dy = (H - dh) * 0.5;
 
-    /* Soft shadow + main side card */
-    draw_round_rect(pixels, W, H, dx - 6, dy - 4, dw + 12, dh + 14, 24, {0, 0, 0, 130}, none, 0);
-    draw_round_rect(pixels, W, H, dx, dy, dw, dh, 20, {16, 23, 33, 245}, {46, 61, 79, 255}, 1.5);
+    /* Panel shadow + container */
+    draw_round_rect(pixels, W, H, dx - 6, dy - 4, dw + 12, dh + 16, 20, {0, 0, 0, 120}, none, 0);
+    draw_round_rect(pixels, W, H, dx, dy, dw, dh, 16, panel_bg, panel_bd, 1.2);
 
-    double pad = 24.0;
-    double cur_y = dy + 26.0;
+    double pad = 26.0;
+    double cur_y = dy + 28.0;
 
-    /* Header title + live context subtitle */
-    draw_text(pixels, W, H, true, 24, "webOS TV → Cast", dx + pad, cur_y + 22, {240, 244, 248, 250});
+    /* Header: TV Audio Cast */
+    draw_text(pixels, W, H, true, 28, "TV Audio Cast", dx + pad, cur_y + 25, text_pri);
 
-    std::string sub_line = "Ready to cast TV audio";
+    std::string sub_line = "Select a Cast device";
     if (st.status.state == "PLAYING") {
         std::string src = st.status.source.empty() ? "TV" : st.status.source;
-        sub_line = "Casting " + src + (st.current_target.empty() ? "" : (" → " + st.current_target));
+        sub_line = src + (st.current_target.empty() ? "" : ("  ·  " + st.current_target));
+        if (has_target && st.status.has_volume) {
+            char vbuf[24];
+            snprintf(vbuf, sizeof(vbuf), "  ·  %d%%", (int)round(std::min(1.0, std::max(0.0, st.status.volume)) * 100.0));
+            sub_line += vbuf;
+        }
     } else if (st.status.state == "BUFFERING" || st.status.state == "UNKNOWN") {
-        sub_line = "Connecting to " + (st.current_target.empty() ? "Cast device" : st.current_target) + "…";
+        sub_line = "Connecting to " + (st.current_target.empty() ? "device" : st.current_target) + "...";
     } else if (st.status.state == "offline") {
-        sub_line = "Helper offline on :8081";
+        sub_line = "Service offline";
     } else if (!st.status.source.empty()) {
-        sub_line = "Source: " + st.status.source +
-                   (st.current_target.empty() ? "" : ("  •  " + st.current_target));
+        sub_line = st.status.source +
+                   (st.current_target.empty() ? "  ·  Select device" : ("  ·  " + st.current_target));
     }
-    draw_text(pixels, W, H, false, 15, sub_line, dx + pad, cur_y + 44, {143, 160, 178, 255}, dw - 2 * pad - 115.0);
+    draw_text(pixels, W, H, false, 18, sub_line, dx + pad, cur_y + 50, text_sec, dw - 2 * pad - 130.0);
 
-    /* Status badge pill */
+    /* Minimal webOS status pill with dot */
     std::string badge_txt = "Offline";
-    Color badge_bg = {35, 47, 61, 255};
-    Color badge_fg = {147, 161, 176, 255};
+    Color dot_col = {115, 122, 134, 255};
+    Color badge_bg = item_bg;
+    Color badge_fg = text_sec;
     if (st.status.state == "PLAYING") {
         badge_txt = "Playing";
-        badge_bg = {28, 78, 48, 255};
-        badge_fg = {46, 204, 113, 255};
+        dot_col = play_green;
+        badge_bg = {28, 62, 42, 255};
+        badge_fg = {160, 240, 190, 255};
     } else if (st.status.state == "BUFFERING" || st.status.state == "UNKNOWN") {
         badge_txt = "Connecting";
-        badge_bg = {70, 62, 24, 255};
-        badge_fg = {241, 196, 15, 255};
+        dot_col = {241, 196, 15, 255};
+        badge_bg = {62, 54, 24, 255};
+        badge_fg = {245, 215, 110, 255};
     } else if (st.status.state == "idle") {
-        badge_txt = "Idle";
+        badge_txt = "Ready";
+        dot_col = {146, 153, 166, 255};
     }
-    double btw = measure_text(true, 15, badge_txt);
-    double bw = btw + 28.0, bh = 30.0;
+    double btw = measure_text(true, 17, badge_txt);
+    double bw = btw + 40.0, bh = 32.0;
     double bx = dx + dw - pad - bw, by = cur_y + 2.0;
-    draw_round_rect(pixels, W, H, bx, by, bw, bh, 15.0, badge_bg, none, 0);
-    draw_text(pixels, W, H, true, 15, badge_txt, bx + 14.0, by + 20.0, badge_fg);
+    draw_round_rect(pixels, W, H, bx, by, bw, bh, 16.0, badge_bg, none, 0);
+    draw_circle_ring(pixels, W, H, bx + 15.0, by + 16.0, 4.0, 0, dot_col, true);
+    draw_text(pixels, W, H, true, 17, badge_txt, bx + 26.0, by + 22.0, badge_fg);
 
-    /* Subtle header divider */
-    draw_round_rect(pixels, W, H, dx + pad, cur_y + 58.0, dw - 2 * pad, 1.0, 0.0, {36, 49, 64, 200}, none, 0);
-    cur_y += 72.0;
+    /* Hairline divider */
+    draw_round_rect(pixels, W, H, dx + pad, cur_y + 66.0, dw - 2 * pad, 1.0, 0.0, {46, 50, 60, 220}, none, 0);
+    cur_y += 80.0;
 
-    /* Section header + count + Scan */
+    /* Section header + Scan */
     if (st.scroll_offset > n_targets - vis_rows) st.scroll_offset = std::max(0, n_targets - vis_rows);
     if (st.scroll_offset < 0) st.scroll_offset = 0;
 
     char sec_lbl[64];
-    if (n_targets > max_rows) {
-        snprintf(sec_lbl, sizeof(sec_lbl), "TARGETS (%d–%d of %d)",
-                 st.scroll_offset + 1, std::min(n_targets, st.scroll_offset + vis_rows), n_targets);
+    if (n_targets > 0) {
+        int cur_num = (st.focus_index >= 1 && st.focus_index <= vis_rows)
+                          ? (st.scroll_offset + st.focus_index)
+                          : (st.scroll_offset + 1);
+        cur_num = std::max(1, std::min(n_targets, cur_num));
+        snprintf(sec_lbl, sizeof(sec_lbl), "Cast Devices  %d/%d", cur_num, n_targets);
     } else {
-        snprintf(sec_lbl, sizeof(sec_lbl), "CAST TARGETS");
+        snprintf(sec_lbl, sizeof(sec_lbl), "Cast Devices");
     }
-    draw_text(pixels, W, H, true, 14, sec_lbl, dx + pad, cur_y + 20.0, {127, 143, 161, 255});
+    draw_text(pixels, W, H, true, 18, sec_lbl, dx + pad, cur_y + 24.0, text_sec);
 
-    double scan_w = 88.0, scan_h = 32.0;
+    double scan_w = 92.0, scan_h = 36.0;
     double scan_x = dx + dw - pad - scan_w, scan_y = cur_y - 2.0;
     int scan_idx = (int)st.items.size();
     st.items.push_back({scan_x, scan_y, scan_w, scan_h, ACT_SCAN, -1});
     bool scan_f = (st.focus_index == scan_idx);
     draw_round_rect(pixels, W, H, scan_x, scan_y, scan_w, scan_h, 9.0,
-                    scan_f ? Color{46, 66, 87, 255} : Color{36, 49, 64, 255}, none, 0);
-    if (scan_f) draw_focus_glow(pixels, W, H, scan_x, scan_y, scan_w, scan_h, 9.0);
-    double sw = measure_text(true, 16, "Scan");
-    draw_text(pixels, W, H, true, 16, "Scan", scan_x + (scan_w - sw) * 0.5, scan_y + 21.0, {223, 230, 238, 255});
+                    scan_f ? focus_bg : item_bg, scan_f ? none : item_bd, 1.0);
+    double sw = measure_text(true, 17, "Scan");
+    draw_text(pixels, W, H, true, 17, "Scan", scan_x + (scan_w - sw) * 0.5, scan_y + 24.0,
+              scan_f ? focus_fg : text_pri);
 
-    cur_y += 40.0;
+    cur_y += 46.0;
 
-    /* Targets list */
+    /* Target list (always reserves max_rows height for zero layout jump) */
     double list_w = dw - 2 * pad - (n_targets > max_rows ? 12.0 : 0.0);
     if (n_targets == 0) {
-        draw_round_rect(pixels, W, H, dx + pad, cur_y, list_w, row_h, 12.0, {28, 39, 52, 255}, none, 0);
-        draw_text(pixels, W, H, false, 19,
-                  st.scanning ? "Scanning for Cast devices…" : "No Cast devices found",
-                  dx + pad + 16.0, cur_y + 34.0, {143, 160, 178, 255});
-        cur_y += row_h + 18.0;
+        draw_round_rect(pixels, W, H, dx + pad, cur_y, list_w, row_h, 12.0, item_bg, item_bd, 1.0);
+        draw_text(pixels, W, H, false, 21,
+                  st.scanning ? "Searching for Cast devices..." : "No Cast devices found",
+                  dx + pad + 18.0, cur_y + 38.0, text_sec);
+        cur_y += list_h + 20.0;
     } else {
         for (int i = 0; i < vis_rows; i++) {
             int idx = st.scroll_offset + i;
@@ -348,123 +368,156 @@ void ui_render(uint32_t *pixels, int W, int H, UiState &st) {
             bool is_cur = (t.name == st.current_target);
             bool is_play = is_cur && st.playing;
 
-            Color bg = {26, 36, 48, 255};
-            Color bd = {38, 52, 68, 255};
-            if (is_play) { bg = {28, 106, 54, 255}; bd = {46, 204, 113, 255}; }
-            else if (is_cur) { bg = {38, 57, 78, 255}; bd = {74, 106, 140, 255}; }
-            else if (focused) { bg = {36, 49, 64, 255}; }
+            Color bg = item_bg;
+            Color bd = item_bd;
+            Color fg = text_pri;
+            Color ic = text_sec;
+            if (focused) {
+                bg = focus_bg;
+                bd = none;
+                fg = focus_fg;
+                ic = is_play ? Color{20, 140, 65, 255} : focus_fg;
+            } else if (is_play) {
+                bg = {28, 56, 40, 255};
+                bd = play_green;
+                ic = play_green;
+            } else if (is_cur) {
+                bg = {44, 48, 58, 255};
+                bd = {92, 99, 114, 255};
+                ic = text_pri;
+            }
 
-            draw_round_rect(pixels, W, H, dx + pad, ry, list_w, row_h, 12.0, bg, bd, 1.2);
-            if (focused) draw_focus_glow(pixels, W, H, dx + pad, ry, list_w, row_h, 12.0);
+            draw_round_rect(pixels, W, H, dx + pad, ry, list_w, row_h, 12.0, bg, bd, is_play && !focused ? 1.5 : 1.0);
+            draw_target_icon(pixels, W, H, t.type, dx + pad + 26.0, ry + row_h * 0.5, ic);
 
-            Color fg = (is_play || focused) ? Color{255, 255, 255, 255} : Color{223, 230, 238, 255};
-            Color ic = is_play ? Color{140, 245, 175, 255}
-                               : (is_cur ? Color{125, 185, 245, 255} : fg);
-            draw_target_icon(pixels, W, H, t.type, dx + pad + 24.0, ry + row_h * 0.5, ic);
-
-            double hint_reserve = is_play ? 105.0 : (is_cur ? 95.0 : 18.0);
-            draw_text(pixels, W, H, is_cur || focused, 20, t.name,
-                      dx + pad + 48.0, ry + 34.0, fg, list_w - 48.0 - hint_reserve);
+            double hint_reserve = (is_play || is_cur) ? 105.0 : 18.0;
+            draw_text(pixels, W, H, focused || is_cur, 22, t.name,
+                      dx + pad + 52.0, ry + 39.0, fg, list_w - 52.0 - hint_reserve);
 
             if (is_play || is_cur) {
-                const char *htxt = is_play ? "▶ playing" : "● selected";
-                double hw = measure_text(false, 15, htxt);
-                draw_text(pixels, W, H, false, 15, htxt,
-                          dx + pad + list_w - 14.0 - hw, ry + 32.0,
-                          is_play ? Color{170, 255, 195, 240} : Color{165, 205, 245, 220});
+                const char *htxt = is_play ? "Playing" : "Selected";
+                Color hcol = focused ? (is_play ? Color{20, 130, 60, 255} : Color{80, 86, 98, 255})
+                                     : (is_play ? play_green : text_sec);
+                double hw = measure_text(true, 17, htxt);
+                draw_text(pixels, W, H, true, 17, htxt,
+                          dx + pad + list_w - 16.0 - hw, ry + 37.0, hcol);
             }
         }
 
         if (n_targets > max_rows) {
             double sb_x = dx + dw - pad - 5.0;
             double sb_h = list_h;
-            draw_round_rect(pixels, W, H, sb_x, cur_y, 5.0, sb_h, 2.5, {36, 49, 64, 200}, none, 0);
-            double thumb_h = std::max(24.0, sb_h * ((double)vis_rows / n_targets));
+            draw_round_rect(pixels, W, H, sb_x, cur_y, 5.0, sb_h, 2.5, {42, 46, 54, 200}, none, 0);
+            double thumb_h = std::max(26.0, sb_h * ((double)vis_rows / n_targets));
             double max_off = (double)(n_targets - vis_rows);
             double thumb_y = cur_y + (sb_h - thumb_h) * (st.scroll_offset / max_off);
-            draw_round_rect(pixels, W, H, sb_x, thumb_y, 5.0, thumb_h, 2.5, {95, 122, 150, 240}, none, 0);
+            draw_round_rect(pixels, W, H, sb_x, thumb_y, 5.0, thumb_h, 2.5, {130, 138, 152, 230}, none, 0);
         }
 
-        cur_y += list_h + 18.0;
+        cur_y += list_h + 20.0;
     }
 
-    /* Controls */
-    if (show_controls) {
+    /* Playback & Volume controls (always rendered; dimmed until a target is selected) */
+    {
         double cw = dw - 2 * pad;
-        double tog_h = 52.0;
-        int tog_idx = (int)st.items.size();
-        st.items.push_back({dx + pad, cur_y, cw, tog_h, ACT_TOGGLE, -1});
-        bool tog_f = (st.focus_index == tog_idx);
-
-        Color tbg = st.playing ? Color{156, 50, 50, 255} : Color{31, 122, 61, 255};
-        draw_round_rect(pixels, W, H, dx + pad, cur_y, cw, tog_h, 14.0, tbg, none, 0);
-        if (tog_f) draw_focus_glow(pixels, W, H, dx + pad, cur_y, cw, tog_h, 14.0);
-        std::string tstr = st.playing ? "■  Stop Casting" : ("▶  Cast to " + st.current_target);
-        double tw = measure_text(true, 20, tstr);
-        draw_text(pixels, W, H, true, 20, tstr, dx + pad + std::max(14.0, (cw - tw) * 0.5),
-                  cur_y + 33.0, {255, 255, 255, 255}, cw - 28.0);
-
-        cur_y += tog_h + 14.0;
-
-        double btn_w = 50.0, btn_h = 46.0, mute_w = 102.0, val_w = 56.0, gap = 10.0;
-        double vx = dx + pad;
-        int vd_idx = (int)st.items.size();
-        st.items.push_back({vx, cur_y, btn_w, btn_h, ACT_VOL_DOWN, -1});
-        bool vd_f = (st.focus_index == vd_idx);
-        draw_round_rect(pixels, W, H, vx, cur_y, btn_w, btn_h, 11.0,
-                        vd_f ? Color{46, 66, 87, 255} : Color{36, 49, 64, 255}, none, 0);
-        if (vd_f) draw_focus_glow(pixels, W, H, vx, cur_y, btn_w, btn_h, 11.0);
-        draw_text(pixels, W, H, true, 22, "−", vx + 19.0, cur_y + 30.0, {223, 230, 238, 255});
-
-        double bar_x = vx + btn_w + gap;
-        double bar_w = cw - (btn_w * 2 + mute_w + val_w + gap * 4);
-        double bar_y = cur_y + (btn_h - 12.0) * 0.5;
-        draw_round_rect(pixels, W, H, bar_x, bar_y, bar_w, 12.0, 6.0, {29, 41, 54, 255}, none, 0);
-
-        double vol = st.status.has_volume ? std::min(1.0, std::max(0.0, st.status.volume)) : 0.4;
-        if (vol > 0.01) {
-            Color bar_fill = st.status.muted ? Color{100, 116, 139, 255} : Color{46, 204, 113, 255};
-            draw_round_rect(pixels, W, H, bar_x, bar_y, std::max(12.0, bar_w * vol), 12.0, 6.0,
-                            bar_fill, none, 0);
+        double tog_h = 56.0;
+        bool tog_f = false;
+        if (has_target) {
+            int tog_idx = (int)st.items.size();
+            st.items.push_back({dx + pad, cur_y, cw, tog_h, ACT_TOGGLE, -1});
+            tog_f = (st.focus_index == tog_idx);
         }
 
-        double val_x = bar_x + bar_w + gap;
-        char vbuf[16];
-        if (st.status.has_volume) snprintf(vbuf, sizeof(vbuf), "%d%%", (int)round(vol * 100.0));
-        else snprintf(vbuf, sizeof(vbuf), "–");
-        draw_text(pixels, W, H, true, 16, vbuf, val_x + 4.0, cur_y + 29.0,
-                  st.status.muted ? Color{110, 125, 140, 255} : Color{185, 200, 215, 255});
+        Color dis_bg = {30, 33, 39, 255};
+        Color dis_bd = {42, 46, 54, 255};
+        Color dis_fg = {92, 98, 110, 255};
 
-        double vp_x = val_x + val_w + gap;
-        int vp_idx = (int)st.items.size();
-        st.items.push_back({vp_x, cur_y, btn_w, btn_h, ACT_VOL_UP, -1});
-        bool vp_f = (st.focus_index == vp_idx);
-        draw_round_rect(pixels, W, H, vp_x, cur_y, btn_w, btn_h, 11.0,
-                        vp_f ? Color{46, 66, 87, 255} : Color{36, 49, 64, 255}, none, 0);
-        if (vp_f) draw_focus_glow(pixels, W, H, vp_x, cur_y, btn_w, btn_h, 11.0);
-        draw_text(pixels, W, H, true, 22, "+", vp_x + 18.0, cur_y + 30.0, {223, 230, 238, 255});
+        Color tbg = !has_target ? dis_bg : (st.playing ? lg_accent : Color{44, 48, 58, 255});
+        Color tfg = !has_target ? dis_fg : text_pri;
+        Color tbd = !has_target ? dis_bd : (st.playing ? none : Color{76, 82, 96, 255});
+        if (tog_f) {
+            tbg = focus_bg;
+            tfg = focus_fg;
+            tbd = none;
+        }
+        draw_round_rect(pixels, W, H, dx + pad, cur_y, cw, tog_h, 12.0, tbg, tbd, 1.0);
+        std::string tstr = !has_target ? "Select a Cast Device"
+                                       : (st.playing ? "Stop Casting" : ("Cast to " + st.current_target));
+        double tw = measure_text(true, 21, tstr);
+        draw_text(pixels, W, H, true, 21, tstr, dx + pad + std::max(16.0, (cw - tw) * 0.5),
+                  cur_y + 35.0, tfg, cw - 32.0);
+
+        cur_y += tog_h + 16.0;
+
+        /* Volume row: [ - ] [ bar ] [ + ] [ Mute ] */
+        double btn_w = 52.0, btn_h = 50.0, mute_w = 108.0, gap = 12.0;
+        double vx = dx + pad;
+        bool vd_f = false;
+        if (has_target) {
+            int vd_idx = (int)st.items.size();
+            st.items.push_back({vx, cur_y, btn_w, btn_h, ACT_VOL_DOWN, -1});
+            vd_f = (st.focus_index == vd_idx);
+        }
+        draw_round_rect(pixels, W, H, vx, cur_y, btn_w, btn_h, 10.0,
+                        !has_target ? dis_bg : (vd_f ? focus_bg : item_bg),
+                        !has_target ? dis_bd : (vd_f ? none : item_bd), 1.0);
+        draw_text(pixels, W, H, true, 24, "−", vx + 19.0, cur_y + 33.0,
+                  !has_target ? dis_fg : (vd_f ? focus_fg : text_pri));
+
+        double bar_x = vx + btn_w + gap;
+        double bar_w = cw - (btn_w * 2 + mute_w + gap * 3);
+        double bar_y = cur_y + (btn_h - 8.0) * 0.5;
+        draw_round_rect(pixels, W, H, bar_x, bar_y, bar_w, 8.0, 4.0,
+                        has_target ? Color{52, 56, 66, 255} : dis_bg, none, 0);
+
+        double vol = (has_target && st.status.has_volume) ? std::min(1.0, std::max(0.0, st.status.volume)) : 0.0;
+        if (has_target) {
+            Color bar_fill = st.status.muted ? Color{100, 106, 118, 255} : text_pri;
+            double fill_w = std::max(8.0, bar_w * vol);
+            if (vol > 0.01) {
+                draw_round_rect(pixels, W, H, bar_x, bar_y, fill_w, 8.0, 4.0, bar_fill, none, 0);
+            }
+            draw_circle_ring(pixels, W, H, bar_x + (vol > 0.01 ? fill_w : 4.0), cur_y + btn_h * 0.5,
+                             8.0, 0, st.status.muted ? Color{125, 131, 142, 255} : text_pri, true);
+        }
+
+        double vp_x = bar_x + bar_w + gap;
+        bool vp_f = false;
+        if (has_target) {
+            int vp_idx = (int)st.items.size();
+            st.items.push_back({vp_x, cur_y, btn_w, btn_h, ACT_VOL_UP, -1});
+            vp_f = (st.focus_index == vp_idx);
+        }
+        draw_round_rect(pixels, W, H, vp_x, cur_y, btn_w, btn_h, 10.0,
+                        !has_target ? dis_bg : (vp_f ? focus_bg : item_bg),
+                        !has_target ? dis_bd : (vp_f ? none : item_bd), 1.0);
+        draw_text(pixels, W, H, true, 24, "+", vp_x + 19.0, cur_y + 33.0,
+                  !has_target ? dis_fg : (vp_f ? focus_fg : text_pri));
 
         double mx = vp_x + btn_w + gap;
-        int m_idx = (int)st.items.size();
-        st.items.push_back({mx, cur_y, mute_w, btn_h, ACT_MUTE, -1});
-        bool m_f = (st.focus_index == m_idx);
-        Color mbg = st.status.muted ? Color{140, 75, 40, 255}
-                                    : (m_f ? Color{46, 66, 87, 255} : Color{36, 49, 64, 255});
-        draw_round_rect(pixels, W, H, mx, cur_y, mute_w, btn_h, 11.0, mbg, none, 0);
-        if (m_f) draw_focus_glow(pixels, W, H, mx, cur_y, mute_w, btn_h, 11.0);
-        const char *mlabel = st.status.muted ? "Unmute" : "Mute";
-        double mw = measure_text(true, 17, mlabel);
-        draw_text(pixels, W, H, true, 17, mlabel, mx + (mute_w - mw) * 0.5, cur_y + 29.0, {235, 240, 245, 255});
+        bool m_f = false;
+        if (has_target) {
+            int m_idx = (int)st.items.size();
+            st.items.push_back({mx, cur_y, mute_w, btn_h, ACT_MUTE, -1});
+            m_f = (st.focus_index == m_idx);
+        }
+        Color mbg = !has_target ? dis_bg : (m_f ? focus_bg : (st.status.muted ? lg_accent : item_bg));
+        Color mfg = !has_target ? dis_fg : (m_f ? focus_fg : text_pri);
+        draw_round_rect(pixels, W, H, mx, cur_y, mute_w, btn_h, 10.0, mbg,
+                        (!has_target || !m_f) && !st.status.muted ? dis_bd : none, 1.0);
+        const char *mlabel = (has_target && st.status.muted) ? "Unmute" : "Mute";
+        double mw = measure_text(true, 18, mlabel);
+        draw_text(pixels, W, H, true, 18, mlabel, mx + (mute_w - mw) * 0.5, cur_y + 31.0, mfg);
 
         cur_y += btn_h + 18.0;
     }
 
     /* Footer */
-    std::string footer = st.toast.empty() ? "OK Select / Play   •   ▲▼ Navigate   •   BACK Close" : st.toast;
-    Color fcol = st.toast.empty() ? Color{118, 134, 152, 255} : Color{210, 224, 238, 255};
-    double fw = measure_text(false, 15, footer);
+    std::string footer = st.toast.empty() ? "OK Select   ·   BACK Close" : st.toast;
+    Color fcol = st.toast.empty() ? Color{125, 132, 145, 255} : text_pri;
+    double fw = measure_text(false, 17, footer);
     double fx = dx + std::max(pad, (dw - fw) * 0.5);
-    draw_text(pixels, W, H, false, 15, footer, fx, cur_y + 16.0, fcol, dw - 2 * pad);
+    draw_text(pixels, W, H, false, 17, footer, fx, cur_y + 18.0, fcol, dw - 2 * pad);
 }
 
 int ui_hit_test(const UiState &st, double px, double py) {
