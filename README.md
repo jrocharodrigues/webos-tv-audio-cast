@@ -45,7 +45,7 @@ Use [InputHook](https://repo.webosbrew.org/apps/org.webosbrew.inputhook/) to ope
 2. Add keybind: pick a button ID, action `Execute`, command:
 
 ```
-luna-send -n 1 -f luna://com.webos.service.applicationManager/launch '{"id":"com.github.jrocharodrigues.webostvcast","params":{"mode":"dialog"}}'
+luna-send -n 1 -f luna://com.webos.service.applicationManager/launch '{"id":"com.impecabel.webostvcast","params":{"mode":"dialog"}}'
 ```
 
 3. Save. Pressing that button now opens a compact cast dialog (target list + Cast/Stop) over whatever you're watching; Back closes it.

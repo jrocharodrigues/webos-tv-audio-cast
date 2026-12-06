@@ -6,8 +6,8 @@ set -e
 TV="${1:?usage: sh uninstall.sh <TV_IP> [--reboot]}"
 REBOOT=0
 [ "${2:-}" = "--reboot" ] && REBOOT=1
-APPID=com.github.jrocharodrigues.webostvcast
-APPID2=com.github.jrocharodrigues.webostvcast2
+APPID=com.impecabel.webostvcast
+APPID2=com.github.jrocharodrigues.webostvcast
 OLDAPPID=com.github.jrocharodrigues.tvcast
 
 ssh "root@$TV" "APPID=$APPID APPID2=$APPID2 OLDAPPID=$OLDAPPID sh -s" <<'EOF'
@@ -39,11 +39,12 @@ rm -rf "/media/developer/apps/usr/palm/applications/$APPID" \
 rm -f /media/developer/apps/webostvcast.ipk \
       /tmp/webos-tv-native-cast.pid /tmp/webos-tv-native-cast.log \
       /tmp/test-wav.sh /tmp/webostvcast-install.log /tmp/webos-tv-native-ring.bin
-rm -rf /media/developer/apps/var/lib/opkg/info/com.github.jrocharodrigues.webostvcast* \
+rm -rf /media/developer/apps/var/lib/opkg/info/com.impecabel.webostvcast* \
+       /media/developer/apps/var/lib/opkg/info/com.github.jrocharodrigues.webostvcast* \
        /media/developer/apps/var/lib/opkg/info/com.github.jrocharodrigues.tvcast*
 # strip the opkg status blocks too — dev/remove leaves them behind, and a
 # leftover block poisons every future install under that id
-for PKG in com.github.jrocharodrigues.webostvcast com.github.jrocharodrigues.webostvcast2 com.github.jrocharodrigues.tvcast; do
+for PKG in com.impecabel.webostvcast com.github.jrocharodrigues.webostvcast com.github.jrocharodrigues.webostvcast2 com.github.jrocharodrigues.tvcast; do
   if grep -q "^Package: $PKG\$" /media/developer/apps/var/lib/opkg/status 2>/dev/null; then
     awk -v p="$PKG" 'BEGIN{s=0} $0=="Package: "p{s=1} !s{print} s&&/^$/{s=0}' \
       /media/developer/apps/var/lib/opkg/status > /tmp/opkg-status.new

@@ -9,9 +9,8 @@ add_executable(tvcast-overlay
     src/main.cpp
     src/http_api.cpp
     src/ui_render.cpp
-    src/webos-shell-protocol.c
-    src/webos-foreign-protocol.c)
-set_source_files_properties(src/webos-shell-protocol.c src/webos-foreign-protocol.c PROPERTIES LANGUAGE C)
+    src/webos-shell-protocol.c)
+set_source_files_properties(src/webos-shell-protocol.c PROPERTIES LANGUAGE C)
 target_include_directories(tvcast-overlay PRIVATE
     ${GLIB_INCLUDE_DIRS} ${FREETYPE_INCLUDE_DIRS} ${JSONC_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/src)

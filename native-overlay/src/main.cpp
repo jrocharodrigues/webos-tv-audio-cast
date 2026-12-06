@@ -19,7 +19,7 @@
 #include "http_api.h"
 #include "ui_render.h"
 
-#define APPID "com.github.jrocharodrigues.webostvcast"
+#define APPID "com.impecabel.webostvcast"
 #define LOGF "/tmp/tvcast-overlay.log"
 #define WIDTH 1920
 #define HEIGHT 1080
@@ -381,7 +381,7 @@ static void try_start_helper() {
     LSErrorInit(&err);
     const char *payload =
         "{\"command\":\"sh /media/developer/apps/usr/palm/applications/"
-        "com.github.jrocharodrigues.webostvcast/runtime/70-webos-tv-native-cast restart\"}";
+        "com.impecabel.webostvcast/runtime/70-webos-tv-native-cast restart\"}";
     if (!LSCallOneReply(ls, "luna://org.webosbrew.hbchannel.service/exec",
                         payload, helper_exec_cb, NULL, NULL, &err)) {
         logmsg("tvcast: hbchannel exec call failed: %s\n", err.message);

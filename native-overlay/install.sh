@@ -1,10 +1,10 @@
 #!/bin/sh
-# Build and install the native webOS TV Cast overlay app (com.github.jrocharodrigues.webostvcast).
+# Build and install the native webOS TV Cast overlay app (com.impecabel.webostvcast).
 # Usage: sh install.sh <TV_IP>
 set -e
 
 TV="${1:?usage: sh install.sh <TV_IP>}"
-APPID=com.github.jrocharodrigues.webostvcast
+APPID=com.impecabel.webostvcast
 VERSION=2.0.0
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SDK="${WEBOS_SDK:-$(cd "$ROOT/../.." && pwd)/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot}"
@@ -23,8 +23,8 @@ rm -rf "$WORK"
 mkdir -p "$WORK/usr/palm/applications/$APPID" "$WORK/control"
 cp "$ROOT/build/tvcast-overlay" "$WORK/usr/palm/applications/$APPID/tvcast-overlay"
 cp "$ROOT/appinfo.json" "$WORK/usr/palm/applications/$APPID/appinfo.json"
-cp "$ROOT/../webos-tv-app/app/icon.png" "$WORK/usr/palm/applications/$APPID/icon.png"
-cp "$ROOT/../webos-tv-app/app/largeIcon.png" "$WORK/usr/palm/applications/$APPID/largeIcon.png"
+cp "$ROOT/icon.png" "$WORK/usr/palm/applications/$APPID/icon.png"
+cp "$ROOT/largeIcon.png" "$WORK/usr/palm/applications/$APPID/largeIcon.png"
 find "$WORK" -name '._*' -delete
 export COPYFILE_DISABLE=1
 

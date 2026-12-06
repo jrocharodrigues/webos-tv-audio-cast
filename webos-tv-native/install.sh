@@ -15,7 +15,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$TV" ] || { echo "usage: sh install.sh <TV_IP> [--auto-start]"; exit 1; }
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-APPID=com.github.jrocharodrigues.webostvcast
+APPID=com.impecabel.webostvcast
 APP=/media/developer/apps/usr/palm/applications/$APPID
 RUNTIME=$APP/runtime
 
